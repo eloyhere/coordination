@@ -2301,6 +2301,856 @@ inline UInt128 fixWideMulSmallChecked(UInt128 value, std::uint64_t factor) {
   if (!fixU256FitsU128(product, result)) fixOverflow();
   return result;
 }
+// ---------------------------------------------------------------------------
+// 256-bit fixed-point transcendental engine.
+//
+// `FixQ` is a signed fixed-point value `mag / 2^Frac` with an explicit sign
+// bit (the 256-bit magnitude is never interpreted as two's complement). The
+// fractional width is 192 for every raw shape up to @Length(64) and 128 for
+// @Length(128). 192 guard bits leave roughly 64 bits of headroom above the
+// 64-bit integer part of the largest representable intermediate, so every
+// elementary operation can be rounded to the nearest Q unit without losing a
+// final raw bit; the 128-bit shape deliberately trades headroom for range.
+//
+// exp/log use the textbook range reductions, evaluated entirely with integer
+// arithmetic:
+//   ln(x) = ln(m) + e*ln2, x = m*2^e, m in [1,2)
+//         = 2*(z + z^3/3 + z^5/5 + ...) + e*ln2, z = (m-1)/(m+1) in [0,1/3]
+//   exp(w) = 2^k * exp(r), w = k*ln2 + r, |r| <= ln2/2
+//          = 2^k * (1 + r + r^2/2! + ...)
+// ln2 and ln(radix) are themselves produced by the atanh series, so the
+// generated program needs no host floating-point constant and no `long
+// double` on the 64-bit numerics path. The series run until a term rounds to
+// zero, which bounds the truncation error below one Q unit.
+//
+// Error budget for shapes up to @Length(64) (Frac = 192):
+//   * each Q add/mul/div rounds within 1/2 unit of 2^-192 and at most ~300
+//     rounded operations run per transcendental, so an elementary ln has an
+//     absolute error below 2^-174;
+//   * a representable logarithm has a shape scale <= 2^63, hence less than
+//     2^-111 raw units of error before the final half-away rounding;
+//   * exp and sqrt-like results are evaluated directly in raw units with less
+//     than 2^-180 raw units of error, i.e. comfortably below 0.5 ULP;
+//   * pow evaluates t = y*ln(base) and exp(t + power*ln(radix)). For a base
+//     shape up to 64 bits |ln(base)| >= 2^-64, so |y| stays below 2^73 for
+//     any representable result and the raw error is below 2^-37 ULP.
+// A @Length(128) base may sit as close to 1 as 2^-126; that cross-shape
+// corner (huge exponent, near-1 128-bit base) has the documented bound
+// |y|*2^-174 amplified by the 2^63 raw range, about 2^25 raw units worst
+// case. It is still vastly tighter than rounding the base through a 53-bit
+// `long double` (old path: ~2^-53 relative error on the base alone).
+//
+// For @Length(128) (Frac = 128) the same operation count leaves ~2^-120
+// relative error: at most a few tens of raw units near the 2^127 raw limit
+// and about one raw unit when the logarithm is only a few Q units. This is a
+// documented error bound rather than a 0.5 ULP claim at 128 bits.
+// ---------------------------------------------------------------------------
+constexpr int fixQFrac64 = 192;
+constexpr int fixQFrac128 = 128;
+
+struct FixQ {
+  FixU256 mag;
+  bool neg = false;
+};
+
+inline int fixBitLength64(std::uint64_t value) {
+  int bits = 0;
+  while (value != 0) {
+    ++bits;
+    value >>= 1;
+  }
+  return bits;
+}
+inline int fixU256BitLength(const FixU256& value) {
+  for (int index = 3; index >= 0; --index) {
+    if (value.words[index] != 0) {
+      return index * 64 + fixBitLength64(value.words[index]);
+    }
+  }
+  return 0;
+}
+inline int fixU128BitLength(const UInt128& value) {
+  return value.hi != 0 ? 64 + fixBitLength64(value.hi)
+                       : fixBitLength64(value.lo);
+}
+inline FixU256 fixU256Shl(const FixU256& value, int amount) {
+  FixU256 result;
+  if (amount <= 0) return value;
+  if (amount >= 256) return result;
+  const int wordShift = amount / 64;
+  const int bitShift = amount % 64;
+  for (int index = 3; index >= 0; --index) {
+    const int source = index - wordShift;
+    if (source < 0) continue;
+    std::uint64_t word = value.words[source] << bitShift;
+    if (bitShift != 0 && source - 1 >= 0) {
+      word |= value.words[source - 1] >> (64 - bitShift);
+    }
+    result.words[index] = word;
+  }
+  return result;
+}
+inline bool fixU256ShlChecked(const FixU256& value, int amount,
+                              FixU256& out) {
+  out = fixU256Shl(value, amount);
+  if (amount >= 256) return !fixU256Zero(value);
+  for (int bit = 256 - amount; bit < 256; ++bit) {
+    if (fixU256Bit(value, bit)) return true;
+  }
+  return false;
+}
+inline FixU256 fixU256Shr(const FixU256& value, int amount) {
+  FixU256 result;
+  if (amount <= 0) return value;
+  if (amount >= 256) return result;
+  const int wordShift = amount / 64;
+  const int bitShift = amount % 64;
+  for (int index = 0; index < 4; ++index) {
+    const int source = index + wordShift;
+    if (source >= 4) continue;
+    std::uint64_t word = value.words[source] >> bitShift;
+    if (bitShift != 0 && source + 1 < 4) {
+      word |= value.words[source + 1] << (64 - bitShift);
+    }
+    result.words[index] = word;
+  }
+  return result;
+}
+inline bool fixQIsZero(const FixQ& value) { return fixU256Zero(value.mag); }
+inline FixQ fixQNegate(const FixQ& value) {
+  FixQ result = value;
+  if (!fixQIsZero(result)) result.neg = !result.neg;
+  return result;
+}
+// Adds two Q values; `overflow` reports a carry out of the 256-bit magnitude,
+// which is only reachable for an intermediate with |value| >= 2^(256-Frac).
+inline FixQ fixQAdd(const FixQ& a, const FixQ& b, bool& overflow) {
+  overflow = false;
+  if (a.neg == b.neg) {
+    FixQ result;
+    result.neg = a.neg;
+    std::uint64_t carry = 0;
+    for (int index = 0; index < 4; ++index) {
+      const std::uint64_t partial = a.mag.words[index] + b.mag.words[index];
+      const std::uint64_t carry0 = partial < a.mag.words[index] ? 1 : 0;
+      const std::uint64_t sum = partial + carry;
+      const std::uint64_t carry1 = sum < partial ? 1 : 0;
+      result.mag.words[index] = sum;
+      carry = carry0 | carry1;
+    }
+    if (carry != 0) overflow = true;
+    return result;
+  }
+  const int comparison = fixU256Compare(a.mag, b.mag);
+  if (comparison == 0) return FixQ{};
+  if (comparison > 0) {
+    FixQ result;
+    result.mag = fixU256Sub(a.mag, b.mag);
+    result.neg = a.neg;
+    return result;
+  }
+  FixQ result;
+  result.mag = fixU256Sub(b.mag, a.mag);
+  result.neg = b.neg;
+  return result;
+}
+inline FixQ fixQSub(const FixQ& a, const FixQ& b, bool& overflow) {
+  return fixQAdd(a, fixQNegate(b), overflow);
+}
+inline FixQ fixQMulU64(const FixQ& value, std::uint64_t factor,
+                       bool& overflow) {
+  overflow = false;
+  if (fixQIsZero(value) || factor == 0) return FixQ{};
+  FixQ result;
+  result.mag = fixU256MulU64(value.mag, factor, overflow);
+  result.neg = value.neg && !fixU256Zero(result.mag);
+  return result;
+}
+inline FixQ fixQMulI64(const FixQ& value, std::int64_t factor,
+                       bool& overflow) {
+  overflow = false;
+  if (fixQIsZero(value) || factor == 0) return FixQ{};
+  const bool negative = value.neg != (factor < 0);
+  FixQ result = fixQMulU64(value, fixAbsU(factor), overflow);
+  result.neg = negative && !fixQIsZero(result);
+  return result;
+}
+inline FixQ fixQMulU128(const FixQ& value, const UInt128& factor,
+                        bool& overflow) {
+  overflow = false;
+  if (fixQIsZero(value) || (factor.lo == 0 && factor.hi == 0)) return FixQ{};
+  std::uint64_t product[6] = {0, 0, 0, 0, 0, 0};
+  const std::uint64_t rhs[2] = {factor.lo, factor.hi};
+  for (int i = 0; i < 4; ++i) {
+    std::uint64_t carry = 0;
+    for (int j = 0; j < 2; ++j) {
+      std::uint64_t high = 0;
+      const std::uint64_t low = fixMul64(value.mag.words[i], rhs[j], high);
+      const std::uint64_t sum = product[i + j] + low;
+      std::uint64_t extra = sum < low ? 1 : 0;
+      const std::uint64_t sumWithCarry = sum + carry;
+      extra += sumWithCarry < sum ? 1 : 0;
+      product[i + j] = sumWithCarry;
+      carry = high + extra;
+    }
+    int index = i + 2;
+    while (carry != 0 && index < 6) {
+      const std::uint64_t sum = product[index] + carry;
+      carry = sum < carry ? 1 : 0;
+      product[index] = sum;
+      ++index;
+    }
+    if (carry != 0) overflow = true;
+  }
+  if (product[4] != 0 || product[5] != 0) overflow = true;
+  FixQ result;
+  for (int index = 0; index < 4; ++index) result.mag.words[index] = product[index];
+  result.neg = value.neg && !fixU256Zero(result.mag);
+  return result;
+}
+// Multiplies two Q magnitudes and keeps the high 256 bits of the 512-bit
+// product rounded to the nearest Q unit. Only `Frac` 128 and 192 are used, so
+// both are multiples of 64 and the shift is a whole-limb move.
+template <int Frac>
+inline FixQ fixQMul(const FixQ& a, const FixQ& b, bool& overflow) {
+  static_assert(Frac % 64 == 0, "Q fractional width must be a limb multiple");
+  overflow = false;
+  if (fixQIsZero(a) || fixQIsZero(b)) return FixQ{};
+  std::uint64_t product[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  for (int i = 0; i < 4; ++i) {
+    std::uint64_t carry = 0;
+    for (int j = 0; j < 4; ++j) {
+      std::uint64_t high = 0;
+      const std::uint64_t low = fixMul64(a.mag.words[i], b.mag.words[j], high);
+      const std::uint64_t sum = product[i + j] + low;
+      std::uint64_t extra = sum < low ? 1 : 0;
+      const std::uint64_t sumWithCarry = sum + carry;
+      extra += sumWithCarry < sum ? 1 : 0;
+      product[i + j] = sumWithCarry;
+      carry = high + extra;
+    }
+    int index = i + 4;
+    while (carry != 0 && index < 8) {
+      const std::uint64_t sum = product[index] + carry;
+      carry = sum < carry ? 1 : 0;
+      product[index] = sum;
+      ++index;
+    }
+    if (carry != 0) overflow = true;
+  }
+  constexpr int wordShift = Frac / 64;
+  FixQ result;
+  for (int index = 0; index < 4; ++index) {
+    result.mag.words[index] = product[wordShift + index];
+  }
+  for (int index = wordShift + 4; index < 8; ++index) {
+    if (product[index] != 0) overflow = true;
+  }
+  if ((product[wordShift - 1] >> 63) != 0) {
+    bool carryOut = false;
+    result.mag = fixU256AddOne(result.mag, carryOut);
+    if (carryOut) overflow = true;
+  }
+  result.neg = a.neg != b.neg;
+  if (fixU256Zero(result.mag)) result.neg = false;
+  return result;
+}
+#if defined(__SIZEOF_INT128__)
+inline std::uint64_t fixDiv128By64(std::uint64_t high, std::uint64_t low,
+                                   std::uint64_t divisor,
+                                   std::uint64_t& remainder) {
+  const unsigned __int128 numerator =
+      (static_cast<unsigned __int128>(high) << 64) | low;
+  remainder = static_cast<std::uint64_t>(numerator % divisor);
+  return static_cast<std::uint64_t>(numerator / divisor);
+}
+#elif defined(_MSC_VER) && !defined(__clang__) && \
+    (defined(_M_X64) || defined(_M_ARM64))
+inline std::uint64_t fixDiv128By64(std::uint64_t high, std::uint64_t low,
+                                   std::uint64_t divisor,
+                                   std::uint64_t& remainder) {
+  return _udiv128(high, low, divisor, &remainder);
+}
+#else
+inline std::uint64_t fixDiv128By64(std::uint64_t high, std::uint64_t low,
+                                   std::uint64_t divisor,
+                                   std::uint64_t& remainder) {
+  // Portable fallback: high < divisor keeps the quotient in 64 bits.
+  std::uint64_t quotient = 0;
+  remainder = 0;
+  for (int bit = 127; bit >= 0; --bit) {
+    const std::uint64_t next =
+        bit >= 64 ? ((high >> (bit - 64)) & 1ULL) : ((low >> bit) & 1ULL);
+    const bool carry = (remainder >> 63) != 0;
+    remainder = (remainder << 1) | next;
+    if (carry || remainder >= divisor) {
+      remainder -= divisor;
+      if (bit < 64) quotient |= (1ULL << bit);
+    }
+  }
+  return quotient;
+}
+#endif
+// Divides a Q magnitude by a small integer, rounding half away from zero.
+inline FixQ fixQDivU64(const FixQ& value, std::uint64_t divisor) {
+  if (divisor == 0) fixOverflow();
+  if (fixQIsZero(value)) return value;
+  FixQ result;
+  std::uint64_t remainder = 0;
+  for (int index = 3; index >= 0; --index) {
+    result.mag.words[index] = fixDiv128By64(
+        remainder, value.mag.words[index], divisor, remainder);
+  }
+  if (remainder != 0 && remainder >= divisor - remainder) {
+    bool carryOut = false;
+    result.mag = fixU256AddOne(result.mag, carryOut);
+    if (carryOut) fixOverflow();
+  }
+  result.neg = value.neg && !fixU256Zero(result.mag);
+  return result;
+}
+// Q/Q -> Q: (a<<Frac)/b, rounded half away from zero. Returns false (with
+// `overflow` set) when the quotient needs more than 256 bits.
+template <int Frac>
+inline FixQ fixQDiv(const FixQ& a, const FixQ& b, bool& overflow) {
+  static_assert(Frac % 64 == 0, "Q fractional width must be a limb multiple");
+  overflow = false;
+  if (fixQIsZero(b)) {
+    overflow = true;
+    return FixQ{};
+  }
+  if (fixQIsZero(a)) return FixQ{};
+  // q = a*2^Frac/b fits 256 bits iff a < b*2^(256-Frac).
+  constexpr int limitShift = 256 - Frac;
+  std::uint64_t bound[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  {
+    constexpr int wordShift = limitShift / 64;
+    constexpr int bitShift = limitShift % 64;
+    for (int i = 0; i < 4; ++i) {
+      bound[i + wordShift] |= b.mag.words[i] << bitShift;
+      if constexpr (bitShift != 0) {
+        bound[i + wordShift + 1] |= b.mag.words[i] >> (64 - bitShift);
+      }
+    }
+  }
+  bool highBound = false;
+  for (int index = 4; index < 8; ++index) {
+    if (bound[index] != 0) {
+      highBound = true;
+      break;
+    }
+  }
+  bool fits = highBound;
+  if (!highBound) {
+    // a < b*2^(256-Frac); equality means q == 2^256 and does not fit.
+    fits = false;
+    for (int index = 3; index >= 0; --index) {
+      if (a.mag.words[index] < bound[index]) {
+        fits = true;
+        break;
+      }
+      if (a.mag.words[index] > bound[index]) break;
+    }
+  }
+  if (!fits) {
+    overflow = true;
+    return FixQ{};
+  }
+  std::uint64_t numerator[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  constexpr int wordShift = Frac / 64;
+  for (int i = 0; i < 4; ++i) numerator[i + wordShift] = a.mag.words[i];
+  constexpr int totalBits = 256 + Frac;
+  FixU256 quotient;
+  FixU256 remainder;
+  for (int bit = totalBits - 1; bit >= 0; --bit) {
+    const bool carry = (remainder.words[3] >> 63) != 0;
+    remainder = fixU256Shl1(remainder);
+    const std::uint64_t next =
+        (numerator[bit / 64] >> (bit % 64)) & 1ULL;
+    remainder.words[0] |= next;
+    if (carry || fixU256Compare(remainder, b.mag) >= 0) {
+      remainder = fixU256Sub(remainder, b.mag);
+      if (bit < 256) {
+        fixU256SetBit(quotient, bit);
+      } else {
+        overflow = true;
+      }
+    }
+  }
+  if (overflow) return FixQ{};
+  if (!fixU256Zero(remainder)) {
+    bool roundUp = false;
+    if ((remainder.words[3] >> 63) != 0) {
+      roundUp = true;
+    } else {
+      roundUp = fixU256Compare(fixU256Shl1(remainder), b.mag) >= 0;
+    }
+    if (roundUp) {
+      bool carryOut = false;
+      quotient = fixU256AddOne(quotient, carryOut);
+      if (carryOut) overflow = true;
+    }
+  }
+  FixQ result;
+  result.mag = quotient;
+  result.neg = a.neg != b.neg;
+  if (fixU256Zero(result.mag)) result.neg = false;
+  return result;
+}
+inline FixQ fixQShiftRight(const FixQ& value, int amount) {
+  if (amount <= 0) return value;
+  if (fixQIsZero(value)) return value;
+  if (amount >= 256) return FixQ{};
+  FixQ result;
+  result.mag = fixU256Shr(value.mag, amount);
+  const int roundIndex = amount - 1;
+  const bool roundUp =
+      ((value.mag.words[roundIndex / 64] >> (roundIndex % 64)) & 1ULL) != 0;
+  if (roundUp) {
+    bool carryOut = false;
+    result.mag = fixU256AddOne(result.mag, carryOut);
+  }
+  result.neg = value.neg && !fixU256Zero(result.mag);
+  return result;
+}
+inline bool fixQShiftLeft(const FixQ& value, int amount, FixQ& out) {
+  if (fixQIsZero(value)) {
+    out = FixQ{};
+    return false;
+  }
+  if (amount <= 0) {
+    out = value;
+    return false;
+  }
+  if (amount >= 256) return true;
+  const bool overflow = fixU256ShlChecked(value.mag, amount, out.mag);
+  out.neg = value.neg && !fixU256Zero(out.mag);
+  return overflow;
+}
+template <int Frac>
+inline FixQ fixQMakeFromI64(std::int64_t value) {
+  FixQ result;
+  if (value == 0) return result;
+  result.neg = value < 0;
+  result.mag = fixU256Shl(makeFixU256(fixAbsU(value)), Frac);
+  return result;
+}
+// Rounds a Q value to the nearest int64 raw, half away from zero.
+template <int Frac>
+inline std::int64_t fixQToI64(const FixQ& value) {
+  const FixU256 whole = fixU256Shr(value.mag, Frac);
+  if (whole.words[1] != 0 || whole.words[2] != 0 || whole.words[3] != 0) {
+    fixOverflow();
+  }
+  std::uint64_t magnitude = whole.words[0];
+  constexpr int roundIndex = Frac - 1;
+  const bool roundUp =
+      ((value.mag.words[roundIndex / 64] >> (roundIndex % 64)) & 1ULL) != 0;
+  if (roundUp) {
+    if (magnitude == std::numeric_limits<std::uint64_t>::max()) fixOverflow();
+    ++magnitude;
+  }
+  if (!value.neg) {
+    if (magnitude >
+        static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+      fixOverflow();
+    }
+    return static_cast<std::int64_t>(magnitude);
+  }
+  const std::uint64_t negativeLimit =
+      static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) + 1;
+  if (magnitude > negativeLimit) fixOverflow();
+  if (magnitude == negativeLimit) {
+    return std::numeric_limits<std::int64_t>::min();
+  }
+  return -static_cast<std::int64_t>(magnitude);
+}
+// Rounds a 128-fraction Q value to the two's-complement 128-bit raw.
+template <int Frac>
+inline UInt128 fixQToU128Raw(const FixQ& value) {
+  static_assert(Frac == 128, "the 128-bit raw converter uses 128 guard bits");
+  UInt128 magnitude;
+  magnitude.lo = value.mag.words[2];
+  magnitude.hi = value.mag.words[3];
+  const bool roundUp = (value.mag.words[1] >> 63) != 0;
+  if (roundUp) {
+    if (magnitude.hi == ~static_cast<std::uint64_t>(0) &&
+        magnitude.lo == ~static_cast<std::uint64_t>(0)) {
+      fixOverflow();
+    }
+    ++magnitude.lo;
+    if (magnitude.lo == 0) ++magnitude.hi;
+  }
+  if (!value.neg) {
+    if ((magnitude.hi >> 63) != 0) fixOverflow();
+    return magnitude;
+  }
+  if (magnitude.hi > 0x8000000000000000ULL ||
+      (magnitude.hi == 0x8000000000000000ULL && magnitude.lo != 0)) {
+    fixOverflow();
+  }
+  if (magnitude.hi == 0x8000000000000000ULL) return magnitude;
+  UInt128 result;
+  result.lo = ~magnitude.lo + 1;
+  result.hi = ~magnitude.hi + (result.lo == 0 ? 1ULL : 0ULL);
+  return result;
+}
+// 2*atanh(z) = ln((1+z)/(1-z)); z in [0,1/3] for the [1,2) mantissa range.
+template <int Frac>
+inline FixQ fixQLnAtanh(const FixQ& z) {
+  if (fixQIsZero(z)) return FixQ{};
+  bool overflow = false;
+  const FixQ squared = fixQMul<Frac>(z, z, overflow);
+  FixQ sum = z;
+  FixQ term = z;
+  for (int power = 1; power <= 96; ++power) {
+    term = fixQMul<Frac>(term, squared, overflow);
+    if (fixQIsZero(term)) break;
+    const FixQ add = fixQDivU64(term, 2ULL * power + 1);
+    sum = fixQAdd(sum, add, overflow);
+  }
+  return fixQMulU64(sum, 2, overflow);
+}
+// exp(r), |r| <= ln2/2, by its Taylor series.
+template <int Frac>
+inline FixQ fixQExpSeries(const FixQ& r) {
+  FixQ sum = fixQMakeFromI64<Frac>(1);
+  FixQ term = sum;
+  for (int n = 1; n <= 96; ++n) {
+    bool overflow = false;
+    term = fixQMul<Frac>(term, r, overflow);
+    term = fixQDivU64(term, static_cast<std::uint64_t>(n));
+    if (fixQIsZero(term)) break;
+    sum = fixQAdd(sum, term, overflow);
+  }
+  return sum;
+}
+// ln2 = 2*atanh(1/3), so the constant is derived from the same series.
+template <int Frac>
+inline FixQ fixQLn2() {
+  FixQ third;
+  third.mag = fixU256Shl(makeFixU256(1), Frac);
+  third = fixQDivU64(third, 3);
+  return fixQLnAtanh<Frac>(third);
+}
+// Natural log of a positive integer, ln(m) + e*ln2 with m in [1,2).
+template <int Frac>
+inline FixQ fixQLnInt(const UInt128& value) {
+  if (fixWideZero(value)) fixDomain();
+  const int exponent = fixU128BitLength(value) - 1;
+  FixU256 mantissa = fixU256FromU128(value);
+  if (exponent <= Frac) {
+    mantissa = fixU256Shl(mantissa, Frac - exponent);
+  } else {
+    mantissa = fixU256Shr(mantissa, exponent - Frac);
+  }
+  FixQ m;
+  m.mag = mantissa;
+  const FixQ one = fixQMakeFromI64<Frac>(1);
+  bool overflow = false;
+  const FixQ numerator = fixQSub(m, one, overflow);
+  if (overflow) fixOverflow();
+  const FixQ denominator = fixQAdd(m, one, overflow);
+  if (overflow) fixOverflow();
+  const FixQ z = fixQDiv<Frac>(numerator, denominator, overflow);
+  if (overflow) fixOverflow();
+  const FixQ lnMantissa = fixQLnAtanh<Frac>(z);
+  const FixQ lnTwo = fixQLn2<Frac>();
+  const FixQ scaled = fixQMulI64(lnTwo, exponent, overflow);
+  if (overflow) fixOverflow();
+  const FixQ result = fixQAdd(lnMantissa, scaled, overflow);
+  if (overflow) fixOverflow();
+  return result;
+}
+// ln(raw * radix^power) for a positive raw magnitude.
+template <int Frac>
+inline FixQ fixQLnFixValue(const UInt128& magnitude, std::int64_t power,
+                           std::int64_t radix) {
+  FixQ result = fixQLnInt<Frac>(magnitude);
+  if (power != 0) {
+    // x = raw * radix^(-power).
+    const FixQ lnRadix = fixQLnInt<Frac>(UInt128(static_cast<std::uint64_t>(radix)));
+    bool overflow = false;
+    const FixQ offset = fixQMulI64(lnRadix, -power, overflow);
+    if (overflow) fixOverflow();
+    result = fixQAdd(result, offset, overflow);
+    if (overflow) fixOverflow();
+  }
+  return result;
+}
+// ln(base) for a host double (the base itself is an exact binary value).
+template <int Frac>
+inline FixQ fixQLnDouble(double value) {
+  if (!(value > 0.0)) fixDomain();
+  if (!std::isfinite(value)) fixOverflow();
+  int exponent = 0;
+  const double fraction = std::frexp(value, &exponent);
+  const std::uint64_t mantissa =
+      static_cast<std::uint64_t>(std::ldexp(fraction, 53));
+  FixQ m;
+  m.mag = fixU256Shl(makeFixU256(mantissa), Frac - 52);
+  const FixQ one = fixQMakeFromI64<Frac>(1);
+  bool overflow = false;
+  const FixQ numerator = fixQSub(m, one, overflow);
+  if (overflow) fixOverflow();
+  const FixQ denominator = fixQAdd(m, one, overflow);
+  if (overflow) fixOverflow();
+  const FixQ z = fixQDiv<Frac>(numerator, denominator, overflow);
+  if (overflow) fixOverflow();
+  const FixQ lnMantissa = fixQLnAtanh<Frac>(z);
+  const FixQ lnTwo = fixQLn2<Frac>();
+  const FixQ scaled = fixQMulI64(lnTwo, exponent - 1, overflow);
+  if (overflow) fixOverflow();
+  const FixQ result = fixQAdd(lnMantissa, scaled, overflow);
+  if (overflow) fixOverflow();
+  return result;
+}
+// Multiplies by radix^power (or divides when power is negative). `overflow`
+// means the magnitude left the 256-bit Q range; every caller turns that into
+// either an arithmetic overflow or an underflow to zero.
+template <int Frac>
+inline bool fixQScaleRadixPow(FixQ& value, std::int64_t power,
+                              std::int64_t radix, bool& overflow) {
+  overflow = false;
+  if (power >= 0) {
+    for (std::int64_t step = 0; step < power; ++step) {
+      if (fixQIsZero(value)) return true;
+      value = fixQMulU64(value, static_cast<std::uint64_t>(radix), overflow);
+      if (overflow) return false;
+    }
+  } else {
+    for (std::int64_t step = 0; step < -power; ++step) {
+      if (fixQIsZero(value)) return true;
+      value = fixQDivU64(value, static_cast<std::uint64_t>(radix));
+    }
+  }
+  return true;
+}
+// Raw result of ln(x) in a shape with the given power/radix.
+template <int Frac>
+inline FixQ fixQLogValue(const FixQ& lnValue, std::int64_t power,
+                         std::int64_t radix) {
+  FixQ scaled = lnValue;
+  bool overflow = false;
+  if (!fixQScaleRadixPow<Frac>(scaled, power, radix, overflow)) fixOverflow();
+  return scaled;
+}
+// Raw result of ln(x)/ln(base), scaled to the result shape.
+template <int Frac>
+inline FixQ fixQLogBaseValue(const FixQ& lnValue, const FixQ& lnBase,
+                             std::int64_t power, std::int64_t radix) {
+  bool overflow = false;
+  if (power >= 0) {
+    // Divide first: for a scale >= 1 a quotient above 2^64 can never come back
+    // into range, and this keeps a large scale from overflowing prematurely.
+    FixQ ratio = fixQDiv<Frac>(lnValue, lnBase, overflow);
+    if (overflow) fixOverflow();
+    if (!fixQScaleRadixPow<Frac>(ratio, power, radix, overflow)) fixOverflow();
+    return ratio;
+  }
+  // Scale first: a tiny scale can reduce an otherwise huge quotient into range,
+  // and a numerator that rounds to zero stays below 0.5 raw units because the
+  // smallest |ln(base)| is far above the Q unit.
+  FixQ numerator = lnValue;
+  if (!fixQScaleRadixPow<Frac>(numerator, power, radix, overflow)) fixOverflow();
+  if (fixQIsZero(numerator)) return FixQ{};
+  FixQ ratio = fixQDiv<Frac>(numerator, lnBase, overflow);
+  if (overflow) fixOverflow();
+  return ratio;
+}
+// exp(w) as a Q value. Returns false when |exp(w)| leaves the 256-bit range.
+template <int Frac>
+inline bool fixQExpValue(const FixQ& w, FixQ& out) {
+  out = FixQ{};
+  if (fixQIsZero(w)) {
+    out = fixQMakeFromI64<Frac>(1);
+    return true;
+  }
+  const FixQ lnTwo = fixQLn2<Frac>();
+  if (w.neg) {
+    bool scaleOverflow = false;
+    const FixQ twoLnTwo = fixQMulU64(lnTwo, 2, scaleOverflow);
+    if (!scaleOverflow && fixU256Compare(w.mag, twoLnTwo.mag) > 0) {
+      return true;  // exp(w) < e^-2 < 0.5, so the raw result rounds to zero
+    }
+  }
+  bool overflow = false;
+  const FixQ ratio = fixQDiv<Frac>(w, lnTwo, overflow);
+  if (overflow) fixOverflow();
+  const std::int64_t k = fixQToI64<Frac>(ratio);
+  // exp(r) in [2^-0.5, 2^0.5]; |k| >= 130 is far outside every raw shape.
+  if (k > 130) return false;
+  if (k < -1) return true;
+  const FixQ kLnTwo = fixQMulI64(lnTwo, k, overflow);
+  if (overflow) fixOverflow();
+  const FixQ r = fixQSub(w, kLnTwo, overflow);
+  if (overflow) fixOverflow();
+  const FixQ expR = fixQExpSeries<Frac>(r);
+  if (k == -1) {
+    out = fixQShiftRight(expR, 1);
+    return true;
+  }
+  if (k == 0) {
+    out = expR;
+    return true;
+  }
+  FixQ shifted;
+  if (fixQShiftLeft(expR, static_cast<int>(k), shifted)) return false;
+  out = shifted;
+  return true;
+}
+// t = ln(base) * y with y = signedRaw * exponentRadix^exponentPower. The raw
+// product is exact; only the radix scaling introduces rounding. Returns false
+// when |t| leaves the Q range (the caller maps the sign to overflow/zero).
+template <int Frac>
+inline bool fixQPowTerm(const FixQ& lnBase, const UInt128& exponentMagnitude,
+                        bool exponentNegative, std::int64_t exponentPower,
+                        std::int64_t exponentRadix, FixQ& term,
+                        bool& termNegative) {
+  bool overflow = false;
+  term = fixQMulU128(lnBase, exponentMagnitude, overflow);
+  termNegative = lnBase.neg != exponentNegative;
+  if (overflow) return false;
+  // y = raw * radix^(-power), so a positive shape power divides here and a
+  // negative one multiplies.
+  if (exponentPower >= 0) {
+    for (std::int64_t step = 0; step < exponentPower; ++step) {
+      if (fixQIsZero(term)) break;
+      term = fixQDivU64(term, static_cast<std::uint64_t>(exponentRadix));
+    }
+  } else {
+    for (std::int64_t step = 0; step < -exponentPower; ++step) {
+      if (fixQIsZero(term)) break;
+      term = fixQMulU64(term, static_cast<std::uint64_t>(exponentRadix),
+                        overflow);
+      if (overflow) return false;
+    }
+  }
+  term.neg = termNegative && !fixQIsZero(term);
+  return true;
+}
+// Same as fixQPowTerm but for a host double exponent, kept exact through its
+// 53-bit mantissa and binary exponent.
+template <int Frac>
+inline bool fixQPowTermDouble(const FixQ& lnBase, double exponent,
+                              FixQ& term, bool& termNegative) {
+  int exponent2 = 0;
+  const double fraction = std::frexp(std::fabs(exponent), &exponent2);
+  const std::uint64_t mantissa =
+      static_cast<std::uint64_t>(std::ldexp(fraction, 53));
+  bool overflow = false;
+  term = fixQMulU64(lnBase, mantissa, overflow);
+  termNegative = lnBase.neg != (exponent < 0.0);
+  if (overflow) return false;
+  const int shift = exponent2 - 53;
+  if (shift >= 0) {
+    FixQ shifted;
+    if (fixQShiftLeft(term, shift, shifted)) return false;
+    term = shifted;
+  } else {
+    term = fixQShiftRight(term, -shift);
+  }
+  term.neg = termNegative && !fixQIsZero(term);
+  return true;
+}
+// exp(t + power*ln(radix)): folds the result shape's scale into the exponent so
+// the final conversion is a plain raw rounding.
+template <int Frac>
+inline bool fixQPowExpValue(const FixQ& term, std::int64_t power,
+                            std::int64_t radix, FixQ& out) {
+  FixQ w = term;
+  if (power != 0) {
+    const FixQ lnRadix =
+        fixQLnInt<Frac>(UInt128(static_cast<std::uint64_t>(radix)));
+    bool overflow = false;
+    const FixQ offset = fixQMulI64(lnRadix, power, overflow);
+    if (overflow) fixOverflow();
+    bool addOverflow = false;
+    w = fixQAdd(term, offset, addOverflow);
+    if (addOverflow) {
+      if (term.neg && offset.neg) {
+        out = FixQ{};
+        return true;
+      }
+      return false;
+    }
+  }
+  return fixQExpValue<Frac>(w, out);
+}
+// Semantic value is raw * radix^(-power), so x == 1 needs raw == radix^power
+// for a positive power and is impossible for a negative one (raw >= 1).
+inline bool fixRawSemanticIsOne(const UInt128& magnitude, bool negative,
+                                std::int64_t power, std::int64_t radix) {
+  if (negative) return false;
+  if (power == 0) return magnitude.lo == 1 && magnitude.hi == 0;
+  if (power < 0) return false;
+  UInt128 factor(1);
+  for (std::int64_t step = 0; step < power; ++step) {
+    if (fixWideCompare(factor, fixWidePositiveLimit() / UInt128(
+                                    static_cast<std::uint64_t>(radix))) > 0) {
+      return false;
+    }
+    factor = factor * UInt128(static_cast<std::uint64_t>(radix));
+  }
+  return fixWideEqual(factor, magnitude);
+}
+// Exact integrality test for a fix exponent (value = raw * radix^(-power)).
+// `integral` also reports a true integer that does not fit int64, so domain
+// checks stay exact even when the exponent itself is out of range.
+inline bool fixExponentIntegral(const UInt128& raw, std::int64_t power,
+                                std::int64_t radix, bool& integral,
+                                std::int64_t& result) {
+  integral = false;
+  result = 0;
+  const bool negative = fixWideNegative(raw);
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (fixWideZero(magnitude)) {
+    integral = true;
+    return true;
+  }
+  UInt128 value;
+  if (power >= 0) {
+    UInt128 factor(1);
+    for (std::int64_t step = 0; step < power; ++step) {
+      if (fixWideCompare(factor, fixWidePositiveLimit() / UInt128(
+                                    static_cast<std::uint64_t>(radix))) > 0) {
+        return false;  // factor > |raw|, so the value is not an integer
+      }
+      factor = factor * UInt128(static_cast<std::uint64_t>(radix));
+    }
+    if (fixWideCompare(factor, magnitude) > 0) return false;
+    if (!fixWideZero(magnitude % factor)) return false;
+    value = magnitude / factor;
+  } else {
+    value = magnitude;
+    for (std::int64_t step = 0; step < -power; ++step) {
+      if (fixWideCompare(value, fixWidePositiveLimit() / UInt128(
+                                    static_cast<std::uint64_t>(radix))) > 0) {
+        integral = true;  // an integer, but beyond the 128-bit test range
+        return false;
+      }
+      value = value * UInt128(static_cast<std::uint64_t>(radix));
+    }
+  }
+  integral = true;
+  if (value.hi != 0 ||
+      value.lo >
+          static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+    return false;
+  }
+  result = negative ? -static_cast<std::int64_t>(value.lo)
+                    : static_cast<std::int64_t>(value.lo);
+  return true;
+}
+inline bool fixIntegralDouble(double value, std::int64_t& result) {
+  if (!std::isfinite(value)) return false;
+  if (value < -9223372036854775808.0 || value >= 9223372036854775808.0) {
+    return false;
+  }
+  if (std::floor(value) != value) return false;
+  result = static_cast<std::int64_t>(value);
+  return true;
+}
 template <int Length>
 struct FixRaw;
 template <>
@@ -2946,15 +3796,6 @@ Fix<TargetPower, TargetRadix, TargetLength> fixMultiplyTo(
     return Target::fromRaw(value);
   }
 }
-inline bool fixIntegralExponent(long double value, std::int64_t& result) {
-  if (!std::isfinite(static_cast<double>(value))) return false;
-  if (value < -9223372036854775808.0L || value >= 9223372036854775808.0L) {
-    return false;
-  }
-  if (std::floor(value) != value) return false;
-  result = static_cast<std::int64_t>(value);
-  return true;
-}
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixPowResult(long double result) {
   if (std::isnan(result)) fixDomain();
@@ -3002,6 +3843,48 @@ Fix<P, R, L> fixPowIntegerExponent(const Fix<P, R, L>& base,
   }
   return result;
 }
+// Converts a Q raw result into the requested fix shape. Shapes up to
+// @Length(64) use the 192-fraction round; @Length(128) uses the 128-fraction
+// round into its two's-complement raw.
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixQToFix(const FixQ& value) {
+  if constexpr (L == 128) {
+    return Fix<P, R, L>::fromRawWideBits(fixQToU128Raw<fixQFrac128>(value));
+  } else {
+    return Fix<P, R, L>::fromRaw(fixQToI64<fixQFrac64>(value));
+  }
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixZeroFix() {
+  if constexpr (L == 128) {
+    return Fix<P, R, L>::fromRawWideBits(UInt128{});
+  } else {
+    return Fix<P, R, L>::fromRaw(0);
+  }
+}
+// |base|^(+/-inf): the magnitude never comes back into range except for
+// |base| == 1, which is an exact special case.
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowInfiniteBase(const Fix<P, R, L>& base,
+                                bool exponentNegative) {
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 raw = fixRawToU128(base.rawValue());
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (fixWideZero(magnitude)) {
+    if (exponentNegative) fixOverflow();
+    return fixZeroFix<P, R, L>();
+  }
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return Fix<P, R, L>::fromInteger(1);
+  }
+  const FixQ lnBase = fixQLnFixValue<Frac>(magnitude, P, R);
+  const bool grows = exponentNegative ? lnBase.neg : !lnBase.neg;
+  if (grows) fixOverflow();
+  return fixZeroFix<P, R, L>();
+}
+// Integer exponents use exponentiation by squaring in the target shape: every
+// multiply is rounded to 0.5 ULP at the final raw width, and a negative
+// exponent takes the reciprocal in the same shape.
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base,
                           std::int64_t exponent) {
@@ -3009,89 +3892,286 @@ Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base,
 }
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base, double exponent) {
-  return fixPowResult<P, R, L>(
-      std::pow(base.toLongDouble(), static_cast<long double>(exponent)));
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  if (std::isnan(exponent)) fixDomain();
+  const UInt128 raw = fixRawToU128(base.rawValue());
+  const bool baseNegative = fixWideNegative(raw);
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (std::isinf(exponent)) {
+    return fixPowInfiniteBase(base, exponent < 0.0);
+  }
+  std::int64_t integral = 0;
+  if (fixIntegralDouble(exponent, integral)) {
+    return fixPowIntegerExponent(base, integral);
+  }
+  if (fixWideZero(magnitude)) {
+    if (exponent > 0.0) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  if (baseNegative) fixDomain();
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return Fix<P, R, L>::fromInteger(1);
+  }
+  const FixQ lnBase = fixQLnFixValue<Frac>(magnitude, P, R);
+  FixQ term;
+  bool termNegative = false;
+  if (!fixQPowTermDouble<Frac>(lnBase, exponent, term, termNegative)) {
+    if (termNegative) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  FixQ result;
+  if (!fixQPowExpValue<Frac>(term, P, R, result)) fixOverflow();
+  return fixQToFix<P, R, L>(result);
 }
 template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
           std::int64_t R2, int L2>
 Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base,
                           const Fix<P2, R2, L2>& exponent) {
-  const long double value = exponent.toLongDouble();
-  std::int64_t integral = 0;
-  if (fixIntegralExponent(value, integral)) {
-    return fixPowIntegerExponent(base, integral);
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 raw = fixRawToU128(base.rawValue());
+  const bool baseNegative = fixWideNegative(raw);
+  const UInt128 magnitude = fixWideAbs(raw);
+  const UInt128 exponentRaw = fixRawToU128(exponent.rawValue());
+  bool integral = false;
+  std::int64_t integerExponent = 0;
+  const bool fits =
+      fixExponentIntegral(exponentRaw, P2, R2, integral, integerExponent);
+  if (fits) return fixPowIntegerExponent(base, integerExponent);
+  if (fixWideZero(magnitude)) {
+    if (fixWideNegative(exponentRaw)) fixOverflow();
+    return fixZeroFix<P, R, L>();
   }
-  return fixPowResult<P, R, L>(std::pow(base.toLongDouble(), value));
+  if (baseNegative) {
+    if (integral) {
+      // A true integer exponent too large for int64 keeps the historical
+      // host-pow sign behaviour; the result is a range decision, not a
+      // precision decision.
+      return fixPowResult<P, R, L>(
+          std::pow(base.toLongDouble(), exponent.toLongDouble()));
+    }
+    fixDomain();
+  }
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return Fix<P, R, L>::fromInteger(1);
+  }
+  const FixQ lnBase = fixQLnFixValue<Frac>(magnitude, P, R);
+  FixQ term;
+  bool termNegative = false;
+  if (!fixQPowTerm<Frac>(lnBase, fixWideAbs(exponentRaw),
+                         fixWideNegative(exponentRaw), P2, R2, term,
+                         termNegative)) {
+    if (termNegative) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  FixQ result;
+  if (!fixQPowExpValue<Frac>(term, P, R, result)) fixOverflow();
+  return fixQToFix<P, R, L>(result);
 }
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent,
                                  std::int64_t base) {
-  const long double value = exponent.toLongDouble();
-  std::int64_t integral = 0;
-  if (fixIntegralExponent(value, integral)) {
-    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 exponentRaw = fixRawToU128(exponent.rawValue());
+  bool integral = false;
+  std::int64_t integerExponent = 0;
+  const bool fits =
+      fixExponentIntegral(exponentRaw, P, R, integral, integerExponent);
+  if (fits) {
+    if (integerExponent == 0) return Fix<P, R, L>::fromInteger(1);
     if (std::fabs(static_cast<long double>(base)) <=
         Fix<P, R, L>::maxSemantic()) {
-      return fixPowIntegerExponent(Fix<P, R, L>::fromInteger(base), integral);
+      return fixPowIntegerExponent(Fix<P, R, L>::fromInteger(base),
+                                   integerExponent);
     }
   }
-  return fixPowResult<P, R, L>(
-      std::pow(static_cast<long double>(base), value));
+  if (base == 0) {
+    if (fixWideNegative(exponentRaw)) fixOverflow();
+    if (fixWideZero(exponentRaw)) return Fix<P, R, L>::fromInteger(1);
+    return fixZeroFix<P, R, L>();
+  }
+  if (base < 0) {
+    if (integral) {
+      return fixPowResult<P, R, L>(
+          std::pow(static_cast<long double>(base), exponent.toLongDouble()));
+    }
+    fixDomain();
+  }
+  if (base == 1) return Fix<P, R, L>::fromInteger(1);
+  const FixQ lnBase =
+      fixQLnInt<Frac>(UInt128(static_cast<std::uint64_t>(base)));
+  FixQ term;
+  bool termNegative = false;
+  if (!fixQPowTerm<Frac>(lnBase, fixWideAbs(exponentRaw),
+                         fixWideNegative(exponentRaw), P, R, term,
+                         termNegative)) {
+    if (termNegative) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  FixQ result;
+  if (!fixQPowExpValue<Frac>(term, P, R, result)) fixOverflow();
+  return fixQToFix<P, R, L>(result);
 }
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent, double base) {
-  const long double value = exponent.toLongDouble();
-  const long double b = static_cast<long double>(base);
-  std::int64_t integral = 0;
-  if (fixIntegralExponent(value, integral)) {
-    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
-    if (std::floor(b) == b && std::fabs(b) <= Fix<P, R, L>::maxSemantic()) {
-      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(b), integral);
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 exponentRaw = fixRawToU128(exponent.rawValue());
+  bool integral = false;
+  std::int64_t integerExponent = 0;
+  const bool fits =
+      fixExponentIntegral(exponentRaw, P, R, integral, integerExponent);
+  if (fits) {
+    if (integerExponent == 0) return Fix<P, R, L>::fromInteger(1);
+    if (std::floor(base) == base &&
+        std::fabs(base) <= Fix<P, R, L>::maxSemantic()) {
+      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(base),
+                                   integerExponent);
     }
   }
-  return fixPowResult<P, R, L>(std::pow(b, value));
+  if (std::isnan(base)) fixDomain();
+  if (std::isinf(base)) {
+    if (fixWideZero(exponentRaw)) return Fix<P, R, L>::fromInteger(1);
+    if (fixWideNegative(exponentRaw)) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  if (base == 0.0) {
+    if (fixWideNegative(exponentRaw)) fixOverflow();
+    if (fixWideZero(exponentRaw)) return Fix<P, R, L>::fromInteger(1);
+    return fixZeroFix<P, R, L>();
+  }
+  if (base < 0.0) {
+    if (integral) {
+      return fixPowResult<P, R, L>(
+          std::pow(base, exponent.toLongDouble()));
+    }
+    fixDomain();
+  }
+  if (base == 1.0) return Fix<P, R, L>::fromInteger(1);
+  const FixQ lnBase = fixQLnDouble<Frac>(base);
+  FixQ term;
+  bool termNegative = false;
+  if (!fixQPowTerm<Frac>(lnBase, fixWideAbs(exponentRaw),
+                         fixWideNegative(exponentRaw), P, R, term,
+                         termNegative)) {
+    if (termNegative) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  FixQ result;
+  if (!fixQPowExpValue<Frac>(term, P, R, result)) fixOverflow();
+  return fixQToFix<P, R, L>(result);
 }
 template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
           std::int64_t R2, int L2>
 Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent,
                                  const Fix<P2, R2, L2>& base) {
-  const long double value = exponent.toLongDouble();
-  const long double b = base.toLongDouble();
-  std::int64_t integral = 0;
-  if (fixIntegralExponent(value, integral)) {
-    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
-    if (std::fabs(b) <= Fix<P, R, L>::maxSemantic()) {
-      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(b), integral);
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 exponentRaw = fixRawToU128(exponent.rawValue());
+  bool integral = false;
+  std::int64_t integerExponent = 0;
+  const bool fits =
+      fixExponentIntegral(exponentRaw, P, R, integral, integerExponent);
+  if (fits) {
+    if (integerExponent == 0) return Fix<P, R, L>::fromInteger(1);
+    if (std::fabs(base.toLongDouble()) <= Fix<P, R, L>::maxSemantic()) {
+      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(
+                                       base.toLongDouble()),
+                                   integerExponent);
     }
   }
-  return fixPowResult<P, R, L>(std::pow(b, value));
+  const UInt128 baseRaw = fixRawToU128(base.rawValue());
+  const bool baseNegative = fixWideNegative(baseRaw);
+  const UInt128 baseMagnitude = fixWideAbs(baseRaw);
+  if (fixWideZero(baseMagnitude)) {
+    if (fixWideNegative(exponentRaw)) fixOverflow();
+    if (fixWideZero(exponentRaw)) return Fix<P, R, L>::fromInteger(1);
+    return fixZeroFix<P, R, L>();
+  }
+  if (baseNegative) {
+    if (integral) {
+      return fixPowResult<P, R, L>(
+          std::pow(base.toLongDouble(), exponent.toLongDouble()));
+    }
+    fixDomain();
+  }
+  if (fixRawSemanticIsOne(baseMagnitude, false, P2, R2)) {
+    return Fix<P, R, L>::fromInteger(1);
+  }
+  const FixQ lnBase = fixQLnFixValue<Frac>(baseMagnitude, P2, R2);
+  FixQ term;
+  bool termNegative = false;
+  if (!fixQPowTerm<Frac>(lnBase, fixWideAbs(exponentRaw),
+                         fixWideNegative(exponentRaw), P, R, term,
+                         termNegative)) {
+    if (termNegative) return fixZeroFix<P, R, L>();
+    fixOverflow();
+  }
+  FixQ result;
+  if (!fixQPowExpValue<Frac>(term, P, R, result)) fixOverflow();
+  return fixQToFix<P, R, L>(result);
 }
 template <std::int64_t P, std::int64_t R, int L>
-Fix<P, R, L> fixLogAsBaseLongDouble(const Fix<P, R, L>& value,
-                                    long double base) {
-  const long double x = value.toLongDouble();
-  if (!(x > 0.0L) || !(base > 0.0L) || base == 1.0L) fixDomain();
-  return Fix<P, R, L>::fromLongDouble(std::log(x) / std::log(base));
+Fix<P, R, L> fixLogAsExponential(const Fix<P, R, L>& value) {
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 raw = fixRawToU128(value.rawValue());
+  if (fixWideZero(raw) || fixWideNegative(raw)) fixDomain();
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return fixZeroFix<P, R, L>();
+  }
+  const FixQ lnValue = fixQLnFixValue<Frac>(magnitude, P, R);
+  return fixQToFix<P, R, L>(fixQLogValue<Frac>(lnValue, P, R));
 }
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value, std::int64_t base) {
-  return fixLogAsBaseLongDouble(value, static_cast<long double>(base));
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  if (base <= 0 || base == 1) fixDomain();
+  const UInt128 raw = fixRawToU128(value.rawValue());
+  if (fixWideZero(raw) || fixWideNegative(raw)) fixDomain();
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return fixZeroFix<P, R, L>();
+  }
+  const FixQ lnValue = fixQLnFixValue<Frac>(magnitude, P, R);
+  const FixQ lnBase =
+      fixQLnInt<Frac>(UInt128(static_cast<std::uint64_t>(base)));
+  return fixQToFix<P, R, L>(
+      fixQLogBaseValue<Frac>(lnValue, lnBase, P, R));
 }
 template <std::int64_t P, std::int64_t R, int L>
 Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value, double base) {
-  return fixLogAsBaseLongDouble(value, static_cast<long double>(base));
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  if (!(base > 0.0) || base == 1.0) fixDomain();
+  if (std::isnan(base)) fixDomain();
+  const UInt128 raw = fixRawToU128(value.rawValue());
+  if (fixWideZero(raw) || fixWideNegative(raw)) fixDomain();
+  if (std::isinf(base)) return fixZeroFix<P, R, L>();
+  const UInt128 magnitude = fixWideAbs(raw);
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return fixZeroFix<P, R, L>();
+  }
+  const FixQ lnValue = fixQLnFixValue<Frac>(magnitude, P, R);
+  const FixQ lnBase = fixQLnDouble<Frac>(base);
+  return fixQToFix<P, R, L>(
+      fixQLogBaseValue<Frac>(lnValue, lnBase, P, R));
 }
 template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
           std::int64_t R2, int L2>
 Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value,
                           const Fix<P2, R2, L2>& base) {
-  return fixLogAsBaseLongDouble(value, base.toLongDouble());
-}
-template <std::int64_t P, std::int64_t R, int L>
-Fix<P, R, L> fixLogAsExponential(const Fix<P, R, L>& value) {
-  const long double x = value.toLongDouble();
-  if (!(x > 0.0L)) fixDomain();
-  return Fix<P, R, L>::fromLongDouble(std::log(x));
+  constexpr int Frac = L <= 64 ? fixQFrac64 : fixQFrac128;
+  const UInt128 raw = fixRawToU128(value.rawValue());
+  if (fixWideZero(raw) || fixWideNegative(raw)) fixDomain();
+  const UInt128 baseRaw = fixRawToU128(base.rawValue());
+  if (fixWideZero(baseRaw) || fixWideNegative(baseRaw)) fixDomain();
+  const UInt128 magnitude = fixWideAbs(raw);
+  const UInt128 baseMagnitude = fixWideAbs(baseRaw);
+  if (fixRawSemanticIsOne(baseMagnitude, false, P2, R2)) fixDomain();
+  if (fixRawSemanticIsOne(magnitude, false, P, R)) {
+    return fixZeroFix<P, R, L>();
+  }
+  const FixQ lnValue = fixQLnFixValue<Frac>(magnitude, P, R);
+  const FixQ lnBase = fixQLnFixValue<Frac>(baseMagnitude, P2, R2);
+  return fixQToFix<P, R, L>(
+      fixQLogBaseValue<Frac>(lnValue, lnBase, P, R));
 }
 template <std::int64_t TargetPower, std::int64_t TargetRadix, int TargetLength,
           std::int64_t P1, int L1>

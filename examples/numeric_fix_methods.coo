@@ -2,8 +2,8 @@
 //
 // Every method keeps the receiver shape. Integer exponents use exponentiation
 // by squaring in the target shape (negative exponents take a same-shape
-// reciprocal), fractional powers and logarithms use wide approximation and
-// round the raw value to 0.5 ULP, half away from zero.
+// reciprocal); fractional powers and logarithms use the 256-bit fixed-point
+// exp/log engine and round the raw value to 0.5 ULP, half away from zero.
 integer main() {
     @Power(3) fix negativeValue = -1.5;
     print(negativeValue.absolute());    // 1.5

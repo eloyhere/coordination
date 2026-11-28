@@ -1,0 +1,7 @@
+// ln(0.00001) is about -11.5; at @Power(18) that raw is -1.15e19, beyond the
+// 64-bit raw, so the logarithm result overflow is checked.
+integer main() {
+    @Power(18) fix tiny = 0.00001;
+    print(tiny.logarithmAsExponential());
+    return 0;
+}

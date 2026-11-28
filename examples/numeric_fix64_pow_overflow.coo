@@ -1,0 +1,7 @@
+// Fractional pow goes through exp(y*ln(x)); 9^2.5 = 243 scales to a raw of
+// about 2.4e20 at @Power(18), so the result is a checked overflow.
+integer main() {
+    @Power(18) fix x = 9;
+    print(x.powerAsBase(2.5));
+    return 0;
+}

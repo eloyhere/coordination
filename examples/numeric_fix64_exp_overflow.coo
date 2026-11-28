@@ -1,0 +1,7 @@
+// exp via the double base e at @Power(18): e^3 has a raw of about 2.0e19,
+// beyond the 64-bit raw, so the fixed-point exp path reports fix overflow.
+integer main() {
+    @Power(18) fix y = 3;
+    print(y.powerAsExponential(2.718281828459045));
+    return 0;
+}

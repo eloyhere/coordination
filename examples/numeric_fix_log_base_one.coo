@@ -1,0 +1,7 @@
+// log base 1 has no finite value; the fixed-point log checks the base domain
+// before evaluating ln(x)/ln(base).
+integer main() {
+    @Power(2) fix value = 8.0;
+    print(value.logarithmAsBase(1));
+    return 0;
+}
