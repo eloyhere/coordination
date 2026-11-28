@@ -1,0 +1,8 @@
+// A generic lambda is not a polymorphic first-class value: there is no
+// `forall T. ...` type to store and no auto-inferred variable type. It must be
+// called directly or assigned to a concrete function target such as
+// `Function<integer, integer>`. A bare generic lambda reports E2125.
+integer main() {
+    []<T>(T value): T -> value;
+    return 0;
+}

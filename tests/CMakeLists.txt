@@ -1393,6 +1393,66 @@ add_test(NAME coord_e2e_lambda_interface
     -DEXPECTED=42|10|noisy
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
+# --- Generic lambdas ---------------------------------------------------------
+# A generic lambda is an anonymous generic function: direct calls infer the
+# type arguments from the arguments, concrete function targets specialize them,
+# and every use is monomorphized. It is never a polymorphic first-class value.
+add_test(NAME coord_e2e_generic_lambda
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda
+    -DEXPECTED=1|generic|42|42|42|10|11|9
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_capture
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_capture.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_capture
+    -DEXPECTED=15|3|7|7|11|22
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_constraint
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_constraint.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_constraint
+    -DEXPECTED=42|42|7|7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_constraint_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_constraint_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_constraint_error
+    -DEXPECT_SUBSTRING=E2124
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_infer_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_infer_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_infer_error
+    -DEXPECT_SUBSTRING=E2123
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_storage_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_storage_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_storage_error
+    -DEXPECT_SUBSTRING=E2125
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_generic_lambda_partial_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/generic_lambda_partial_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_generic_lambda_partial_error
+    -DEXPECT_SUBSTRING=E2123
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_match_patterns
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

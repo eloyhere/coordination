@@ -413,6 +413,152 @@ integer main() {
   CHECK(capture.countCode("E2079") == 1);
 }
 
+void testGenericLambda() {
+  Harness valid(R"(
+interface Function<T, R> {
+  R operator()(T value);
+}
+
+interface Supplier<T> {
+  T operator()();
+}
+
+integer applyTwice(Function<integer, integer> fn, integer value) {
+  return fn(fn(value));
+}
+
+class Counter {
+public:
+  integer value;
+
+  Counter(integer start) {
+    this.value = start;
+  }
+
+  integer addTo(integer amount) {
+    Function<integer, integer> add =
+        [this]<T>(T value): T -> value + this.value;
+    return add(amount);
+  }
+}
+
+integer main() {
+  integer direct = ([]<T>(T value): T -> value)(1);
+  string text = ([]<T>(T value): T -> value)("generic");
+  Function<integer, integer> identity = []<T>(T value): T -> value;
+  (integer) -> integer increment = []<T>(T value): T -> value + 1;
+  ((integer) -> integer)* doubled = []<T>(T value): T -> value * 2;
+  Function<integer, integer> local = []<T>(T value): T -> {
+    T copy = value;
+    T twice = copy + value;
+    return twice;
+  };
+  Function<integer, integer> constrained =
+      []<T extends integer>(T value): T -> value + 1;
+  Function<integer, integer> captured =
+      [identity]<T>(T value): integer -> applyTwice(identity, value);
+  Supplier<integer> constant = []<T>(): T -> 9;
+  integer nine = constant();
+  Counter counter = Counter(1);
+  return direct + identity(2) + increment(3) + doubled(4) + local(5) +
+         constrained(6) + captured(7) + nine + counter.addTo(8);
+}
+)");
+  CHECK(!valid.diagnostics.hasErrors());
+  if (valid.diagnostics.hasErrors()) {
+    return;
+  }
+
+  // The parser stores the lambda type parameters on the Lambda AST node.
+  const coord::Decl* mainDecl = nullptr;
+  for (const auto& decl : valid.module->decls) {
+    if (decl->kind == coord::DeclKind::Function && decl->name == "main") {
+      mainDecl = decl.get();
+      break;
+    }
+  }
+  CHECK(mainDecl != nullptr);
+  if (mainDecl == nullptr || mainDecl->body == nullptr ||
+      mainDecl->body->statements.empty()) {
+    return;
+  }
+  const coord::Stmt* first = mainDecl->body->statements.front().get();
+  CHECK(first->kind == coord::StmtKind::Var);
+  // The first initializer is the direct call `([]<T>(...): ...)(1)`.
+  CHECK(first->expr != nullptr && first->expr->kind == coord::ExprKind::Call);
+  CHECK(first->expr != nullptr && first->expr->lhs != nullptr &&
+        first->expr->lhs->kind == coord::ExprKind::Lambda);
+  if (first->expr != nullptr && first->expr->lhs != nullptr &&
+      first->expr->lhs->lambda != nullptr) {
+    const coord::LambdaInfo& lambda = *first->expr->lhs->lambda;
+    CHECK(lambda.generics.size() == 1);
+    if (!lambda.generics.empty()) {
+      CHECK(lambda.generics[0].name == "T");
+      CHECK(lambda.generics[0].bound == nullptr);
+    }
+  }
+
+  std::ostringstream output;
+  coord::CppEmitter emitter(*valid.module, {}, output);
+  emitter.emit();
+  const std::string generated = output.str();
+  // Capture-free generic lambdas lower to C++20 generic lambdas.
+  CHECK(generated.find("[]<typename T>") != std::string::npos);
+  // Captured state stays concrete while operator() is templated.
+  CHECK(generated.find("[this]<typename T>") != std::string::npos);
+  CHECK(generated.find("[identity]<typename T>") != std::string::npos);
+  // A primitive bound becomes a C++ requires-clause.
+  CHECK(generated.find("requires (std::is_integral_v<T>)") !=
+        std::string::npos);
+  // A local declared with the type parameter keeps the template parameter.
+  CHECK(generated.find("T copy = value") != std::string::npos);
+  // A capture-free specialization may decay to a raw function pointer.
+  CHECK(generated.find("std::add_pointer_t<std::int64_t(std::int64_t)>") !=
+        std::string::npos);
+  // A type parameter determined only by the target return type is lowered as a
+  // concrete closure, because C++ could not deduce it from the conversion.
+  CHECK(generated.find("[]() -> std::int64_t") != std::string::npos);
+  CHECK(generated.find("[]() -> T") == std::string::npos);
+  CHECK(generated.find("std::function<std::int64_t()> constant") !=
+        std::string::npos);
+
+  Harness constraint(R"(
+integer main() {
+  string text = ([]<T extends integer>(T value): T -> value)("x");
+  return 0;
+}
+)");
+  CHECK(constraint.countCode("E2124") == 1);
+
+  Harness infer(R"(
+integer main() {
+  integer value = ([]<T, U>(T item): T -> item)(1);
+  return value;
+}
+)");
+  CHECK(infer.countCode("E2123") > 0);
+
+  Harness storage(R"(
+integer main() {
+  []<T>(T value): T -> value;
+  return 0;
+}
+)");
+  CHECK(storage.countCode("E2125") == 1);
+
+  Harness partial(R"(
+interface Function<T, R> {
+  R operator()(T value);
+}
+
+integer main() {
+  Function<integer, integer> stored = []<T, U>(T value): T -> value;
+  return stored(1);
+}
+)");
+  CHECK(partial.countCode("E2123") > 0);
+}
+
 void testEnum() {
   Harness harness(R"(
 enumerate Color {
@@ -4246,6 +4392,7 @@ int main() {
   testInterface();
   testCallableInterfaceLambdaTarget();
   testLambdaFunctionPointerThunk();
+  testGenericLambda();
   testEnum();
   testDuplicateEnumValue();
   testEnumCodegen();

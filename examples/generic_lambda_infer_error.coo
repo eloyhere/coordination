@@ -1,0 +1,8 @@
+// U appears only in the type parameter list: neither the direct call nor the
+// concrete function target determines it, so the lambda cannot be
+// monomorphized. Both uses report E2123 (cannot infer).
+integer main() {
+    integer value = ([]<T, U>(T item): T -> item)(1);
+    Function<integer, integer> stored = []<T, U>(T item): T -> item;
+    return value;
+}

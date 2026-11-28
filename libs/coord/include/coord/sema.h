@@ -307,6 +307,18 @@ private:
   void validateDoc(Decl& decl);
   Type* makeFunctionType(std::vector<Type*> params, Type* returnType);
   void checkLambda(Expr* expr, Type* expected);
+  /// Checks a lambda against a concrete target type. Generic lambdas are
+  /// monomorphized first by specializeGenericLambda.
+  void checkLambdaAgainst(Expr* expr, Type* expected);
+  /// Monomorphizes a generic lambda from a concrete function target
+  /// (`expected`) or from the argument types of a direct call (`argTypes`).
+  /// Binds the inferred type arguments in a type scope, verifies every bound
+  /// (`<T extends Bound>`), checks the body for that specialization and returns
+  /// the concrete function type; returns nullptr after reporting E2123/E2124
+  /// when inference or the constraint fails. `expr->resolvedType` is left at
+  /// the concrete function type (or the declared target).
+  Type* specializeGenericLambda(Expr* expr, Type* expected,
+                                const std::vector<Type*>* argTypes, Span span);
   /// Validates `[captures]`, records how outer names are captured, and computes
   /// the closure's borrow lifetime. Mirrors checkLambda's lexical boundary.
   void resolveLambdaCaptures(Expr* expr);

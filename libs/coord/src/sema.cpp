@@ -5237,6 +5237,305 @@ void Checker::checkLambda(Expr* expr, Type* expected) {
   if (expr == nullptr || expr->lambda == nullptr) {
     return;
   }
+  if (!expr->lambda->generics.empty()) {
+    Type* concrete = specializeGenericLambda(expr, expected, nullptr, expr->span);
+    if (concrete == nullptr) {
+      expr->resolvedType = errorType_;
+      return;
+    }
+    expr->resolvedType = expected != nullptr ? expected : concrete;
+    return;
+  }
+  checkLambdaAgainst(expr, expected);
+}
+
+Type* Checker::specializeGenericLambda(Expr* expr, Type* expected,
+                                       const std::vector<Type*>* argTypes,
+                                       Span span) {
+  if (expr == nullptr || expr->lambda == nullptr ||
+      expr->lambda->generics.empty()) {
+    return nullptr;
+  }
+  if (expected != nullptr && expected->kind == TypeKind::Error) {
+    expr->resolvedType = errorType_;
+    return nullptr;
+  }
+  Type* signature = functionSignatureOf(expected);
+  if (expected != nullptr && signature == nullptr) {
+    // Keep the precise diagnostics for non-callable interface targets and
+    // other declared types that cannot hold a lambda.
+    checkLambdaAgainst(expr, expected);
+    return nullptr;
+  }
+
+  const std::vector<GenericParam>& generics = expr->lambda->generics;
+  const std::vector<Param>& params = expr->lambda->params;
+  std::unordered_map<std::string, Type*> inferred;
+  for (const GenericParam& generic : generics) {
+    inferred[generic.name] = nullptr;
+  }
+  bool conflicting = false;
+
+  const std::function<void(const std::string&, Type*, Span)> bind =
+      [&](const std::string& name, Type* concrete, Span at) {
+        if (concrete == nullptr || concrete->kind == TypeKind::Error) {
+          return;
+        }
+        Type*& slot = inferred[name];
+        if (slot == nullptr) {
+          slot = concrete;
+          return;
+        }
+        if (slot == concrete) {
+          return;
+        }
+        // Prefer an already inferred concrete type that the new observation is
+        // assignable to (the same rule C++ template deduction applies to
+        // repeated parameters).
+        if (assignable(concrete, slot)) {
+          return;
+        }
+        if (assignable(slot, concrete)) {
+          slot = concrete;
+          return;
+        }
+        if (!conflicting) {
+          diagnostics_.error(
+              at, "E2123",
+              "conflicting types inferred for generic lambda type parameter '" +
+                  name + "' ('" + slot->name + "' and '" + concrete->name +
+                  "')");
+          conflicting = true;
+        }
+      };
+
+  // Unifies one declared lambda type expression with the concrete type that a
+  // call argument or a function target provides.
+  const std::function<void(const TypeExpr*, Type*, Span)> unify =
+      [&](const TypeExpr* type, Type* concrete, Span at) {
+        if (type == nullptr || concrete == nullptr ||
+            concrete->kind == TypeKind::Error) {
+          return;
+        }
+        switch (type->kind) {
+          case TypeExprKind::Named: {
+            const auto generic = inferred.find(type->name);
+            if (generic != inferred.end()) {
+              bind(type->name, concrete, at);
+              return;
+            }
+            if (type->args.empty() || concrete->kind != TypeKind::Function) {
+              if (!type->args.empty()) {
+                if (type->name == "Array" || type->name == "ArrayView" ||
+                    type->name == "OrderedSet" ||
+                    type->name == "UnorderedSet") {
+                  unify(type->args[0].get(), concrete->pointee, at);
+                } else if ((type->name == "OrderedMap" ||
+                            type->name == "UnorderedMap") &&
+                           concrete->alternatives.size() == 2) {
+                  unify(type->args[0].get(), concrete->alternatives[0], at);
+                  if (type->args.size() > 1) {
+                    unify(type->args[1].get(), concrete->alternatives[1], at);
+                  }
+                }
+              }
+              return;
+            }
+            // A callable interface such as Function<A, R> or BiFunction<A, B,
+            // R>: the trailing argument is the return type.
+            const bool callableInterface =
+                type->name == "Function" || type->name == "BiFunction" ||
+                type->name == "Supplier" || type->name == "Consumer" ||
+                type->name == "Predicate";
+            if (!callableInterface) {
+              return;
+            }
+            const std::size_t arity = concrete->alternatives.size();
+            if (type->args.size() == arity + 1) {
+              for (std::size_t i = 0; i < arity; ++i) {
+                unify(type->args[i].get(), concrete->alternatives[i], at);
+              }
+              unify(type->args.back().get(), concrete->returnType, at);
+            } else if (type->args.size() == arity) {
+              // Consumer/Predicate-style callables carry only parameter types.
+              for (std::size_t i = 0; i < arity; ++i) {
+                unify(type->args[i].get(), concrete->alternatives[i], at);
+              }
+            }
+            return;
+          }
+          case TypeExprKind::Ref:
+          case TypeExprKind::Const:
+            unify(type->inner.get(), concrete, at);
+            return;
+          case TypeExprKind::Pointer:
+            unify(type->inner.get(),
+                  concrete->kind == TypeKind::Pointer ? concrete->pointee
+                                                      : concrete,
+                  at);
+            return;
+          case TypeExprKind::Array:
+            unify(type->inner.get(), concrete->pointee, at);
+            return;
+          case TypeExprKind::Function:
+            if (concrete->kind == TypeKind::Function) {
+              const std::size_t count =
+                  std::min(type->args.size(), concrete->alternatives.size());
+              for (std::size_t i = 0; i < count; ++i) {
+                unify(type->args[i].get(), concrete->alternatives[i], at);
+              }
+              unify(type->returnType.get(), concrete->returnType, at);
+            }
+            return;
+          case TypeExprKind::Union:
+          case TypeExprKind::Intersect:
+            return;
+        }
+      };
+
+  if (signature != nullptr) {
+    if (params.size() != signature->alternatives.size()) {
+      diagnostics_.error(
+          span, "E2079",
+          "generic lambda parameter count does not match the function target");
+    }
+    const std::size_t count =
+        std::min(params.size(), signature->alternatives.size());
+    for (std::size_t i = 0; i < count; ++i) {
+      unify(params[i].type.get(), signature->alternatives[i], params[i].span);
+    }
+    unify(expr->lambda->returnType.get(), signature->returnType, span);
+  } else {
+    if (argTypes == nullptr) {
+      diagnostics_.error(
+          span, "E2125",
+          "a generic lambda is not a polymorphic first-class value; call it "
+          "directly or assign it to a concrete function target type such as "
+          "Function<integer, integer>");
+      return nullptr;
+    }
+    if (argTypes->size() != params.size()) {
+      diagnostics_.error(
+          span, "E2004",
+          "generic lambda takes " + std::to_string(params.size()) +
+              " argument(s), but " + std::to_string(argTypes->size()) +
+              " were given");
+      return nullptr;
+    }
+    for (std::size_t i = 0; i < params.size(); ++i) {
+      unify(params[i].type.get(), (*argTypes)[i], params[i].span);
+    }
+  }
+  if (conflicting) {
+    return nullptr;
+  }
+
+  bool missing = false;
+  for (const GenericParam& generic : generics) {
+    if (inferred[generic.name] == nullptr) {
+      diagnostics_.error(
+          generic.span, "E2123",
+          "cannot infer generic lambda type parameter '" + generic.name +
+              "'; call the lambda with arguments that determine it or "
+              "specialize it with a concrete function target type");
+      missing = true;
+    }
+  }
+  if (missing) {
+    return nullptr;
+  }
+
+  pushTypeScope();
+  bool constrained = false;
+  for (const GenericParam& generic : generics) {
+    Type* concrete = inferred[generic.name];
+    if (generic.bound != nullptr) {
+      Type* bound = resolveType(generic.bound.get(), false);
+      bool satisfied = false;
+      if (bound != nullptr) {
+        if (bound == intType_) {
+          satisfied = concrete->kind == TypeKind::Int;
+        } else if (bound->kind != TypeKind::Error) {
+          satisfied = assignable(concrete, bound);
+        }
+      }
+      if (!satisfied && bound != nullptr && bound->kind != TypeKind::Error) {
+        diagnostics_.error(
+            generic.span, "E2124",
+            "generic lambda type parameter '" + generic.name +
+                "' is constrained to '" + bound->name +
+                "', but the inferred type is '" + concrete->name + "'");
+        constrained = true;
+      }
+    }
+    typeScopes_.back()[generic.name] = concrete;
+  }
+  if (constrained) {
+    popTypeScope();
+    return nullptr;
+  }
+
+  // C++ can only deduce a generic lambda's type parameters from the parameter
+  // types of the target conversion. When a parameter is determined by the
+  // return type alone (e.g. `Supplier<integer> s = []<T>(): T -> 7;`), lower
+  // the single specialization as a concrete closure instead of a template.
+  const std::function<bool(const TypeExpr*, const std::string&)> mentions =
+      [&](const TypeExpr* type, const std::string& name) -> bool {
+    if (type == nullptr) {
+      return false;
+    }
+    if (type->kind == TypeExprKind::Named && type->name == name) {
+      return true;
+    }
+    if (mentions(type->inner.get(), name) ||
+        mentions(type->returnType.get(), name)) {
+      return true;
+    }
+    for (const auto& argument : type->args) {
+      if (mentions(argument.get(), name)) {
+        return true;
+      }
+    }
+    return false;
+  };
+  bool allDeducibleFromParams = true;
+  for (const GenericParam& generic : generics) {
+    bool used = false;
+    for (const Param& param : params) {
+      if (mentions(param.type.get(), generic.name)) {
+        used = true;
+        break;
+      }
+    }
+    if (!used) {
+      allDeducibleFromParams = false;
+      break;
+    }
+  }
+  expr->lambda->concreteLowering = !allDeducibleFromParams;
+
+  // Resolve the declared return type under the inferred bindings so codegen can
+  // print either `T` (template lowering) or its concrete specialization.
+  Type* returnType = resolveType(expr->lambda->returnType.get(), false);
+  Type* concreteExpected = signature;
+  if (concreteExpected == nullptr) {
+    std::vector<Type*> parameterTypes;
+    parameterTypes.reserve(params.size());
+    for (const Param& param : params) {
+      parameterTypes.push_back(resolveType(param.type.get(), false));
+    }
+    concreteExpected = makeFunctionType(std::move(parameterTypes), returnType);
+  }
+  checkLambdaAgainst(expr, expected != nullptr ? expected : concreteExpected);
+  popTypeScope();
+  expr->resolvedType = expected != nullptr ? expected : concreteExpected;
+  return concreteExpected;
+}
+
+void Checker::checkLambdaAgainst(Expr* expr, Type* expected) {
+  if (expr == nullptr || expr->lambda == nullptr) {
+    return;
+  }
   if (expected != nullptr && expected->kind == TypeKind::Error) {
     expr->resolvedType = errorType_;
     return;
@@ -5570,8 +5869,16 @@ Type* Checker::checkExpr(Expr* expr) {
   }
   switch (expr->kind) {
     case ExprKind::Lambda:
-      diagnostics_.error(expr->span, "E2079",
-                         "lambda requires an explicit function target type");
+      if (expr->lambda != nullptr && !expr->lambda->generics.empty()) {
+        diagnostics_.error(
+            expr->span, "E2125",
+            "a generic lambda is not a polymorphic first-class value; call it "
+            "directly or assign it to a concrete function target type such as "
+            "Function<integer, integer>");
+      } else {
+        diagnostics_.error(expr->span, "E2079",
+                           "lambda requires an explicit function target type");
+      }
       expr->resolvedType = errorType_;
       return errorType_;
     case ExprKind::IfExpr:
@@ -7927,6 +8234,33 @@ Type* Checker::checkCall(Expr* expr) {
     }
     expr->resolvedType = method->returnType;
     return method->returnType;
+  }
+
+  // A directly called generic lambda infers its type arguments from the
+  // argument types: `([]<T>(T value): T -> value)(1)`.
+  if (callee->kind == ExprKind::Lambda && callee->lambda != nullptr &&
+      !callee->lambda->generics.empty()) {
+    std::vector<Type*> argTypes;
+    argTypes.reserve(expr->args.size());
+    for (const auto& argument : expr->args) {
+      argTypes.push_back(argument != nullptr ? checkExpr(argument.get())
+                                             : errorType_);
+    }
+    Type* signature = specializeGenericLambda(callee, nullptr, &argTypes,
+                                              expr->span);
+    if (signature == nullptr) {
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    for (std::size_t i = 0;
+         i < expr->args.size() && i < signature->alternatives.size(); ++i) {
+      requireFunctionValueAssignable(argTypes[i], signature->alternatives[i],
+                                     expr->args[i].get(), expr->args[i]->span,
+                                     "generic lambda argument " +
+                                         std::to_string(i + 1));
+    }
+    expr->resolvedType = signature->returnType;
+    return signature->returnType;
   }
 
   Type* calleeType = checkExpr(callee);

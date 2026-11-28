@@ -1,0 +1,44 @@
+// Captured values stay concrete while the type parameters only describe the
+// call signature. Value captures are read-only copies, reference captures
+// alias the original local, and `this` is a concrete receiver.
+class Counter {
+public:
+    integer value;
+
+    Counter(integer start) {
+        this.value = start;
+    }
+
+    integer addTo(integer amount) {
+        Function<integer, integer> add =
+            [this]<T>(T value): T -> value + this.value;
+        return add(amount);
+    }
+}
+
+integer main() {
+    integer offset = 10;
+
+    // By-value capture of a concrete integer.
+    Function<integer, integer> addOffset =
+        [offset]<T>(T value): T -> value + offset;
+    print(addOffset(5));
+
+    // By-reference capture updates the original local.
+    integer total = 0;
+    Function<integer, integer> accumulate = [&total]<T>(T value): T -> {
+        total = total + value;
+        return total;
+    };
+    print(accumulate(3));
+    print(accumulate(4));
+    print(total);
+
+    // Default capture with a generic lambda.
+    Function<integer, integer> addDefault = [=]<T>(T value): T -> value + offset;
+    print(addDefault(1));
+
+    Counter counter = Counter(20);
+    print(counter.addTo(2));
+    return 0;
+}

@@ -370,6 +370,18 @@ struct Capture {
 struct LambdaInfo {
   std::string captureList;
   std::vector<Capture> captures;
+  /// Type parameters of a generic lambda (`[]<T extends Bound>(...)`). A
+  /// generic lambda is an anonymous generic function: the type parameters are
+  /// inferred from a direct call or from a concrete function target, and every
+  /// use is monomorphized. It is never a polymorphic first-class value.
+  std::vector<GenericParam> generics;
+  /// Set by Sema when at least one type parameter is not determined by the
+  /// lambda parameter types (for example `[]<T>(): T -> 7` specialized by a
+  /// `Supplier<integer>` target). Such a use is lowered as a concrete,
+  /// non-template closure for its single specialization because C++ cannot
+  /// deduce that parameter when converting to `std::function` or a function
+  /// pointer.
+  bool concreteLowering = false;
   std::vector<Param> params;
   TypeExprPtr returnType;
   StmtPtr body;

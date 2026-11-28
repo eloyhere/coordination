@@ -103,6 +103,12 @@ private:
   std::vector<const Decl*> nativeDecls_;
 
   std::set<std::string> typeParams_;
+  /// Type parameter names of a generic lambda that was already monomorphized to
+  /// a concrete closure (its type arguments are determined only by the target
+  /// return type, so C++ could not deduce them). Type expressions for these
+  /// names resolve to the concrete specialization instead of the template
+  /// parameter name.
+  std::set<std::string> concreteTypeParams_;
   std::set<std::string> fields_;
   const Decl* currentClassDecl_ = nullptr;
   const Decl* currentCallable_ = nullptr;

@@ -339,6 +339,24 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
   }
   switch (type->kind) {
     case TypeExprKind::Named: {
+      // An active type parameter is emitted by name even when Sema resolved the
+      // use to the concrete specialization type: the enclosing C++ template
+      // re-deduces it.
+      if (typeParams_.count(type->name) != 0) {
+        return sanitize(type->name);
+      }
+      // A generic lambda lowered as a concrete closure: the type parameter is
+      // replaced by its inferred specialization type.
+      if (concreteTypeParams_.count(type->name) != 0 &&
+          type->resolved != nullptr &&
+          type->resolved->kind != TypeKind::Error) {
+        if (type->resolved->kind == TypeKind::Reflector &&
+            !type->resolved->alternatives.empty()) {
+          return "coord_rt::Reflector<" +
+                 cppTypeName(type->resolved->alternatives[0]) + ">";
+        }
+        return cppTypeName(type->resolved);
+      }
       if (type->resolved != nullptr &&
           type->resolved->kind == TypeKind::Fix) {
         return cppTypeName(type->resolved);
@@ -354,9 +372,6 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
       if (type->resolved != nullptr &&
           type->name.find('.') != std::string::npos) {
         return sanitize(type->resolved->name);
-      }
-      if (typeParams_.count(type->name) != 0) {
-        return sanitize(type->name);
       }
       if (type->name == "Array" && type->args.size() == 1) {
         return "std::deque<" + typeToString(type->args[0].get()) + ">";
@@ -532,6 +547,14 @@ void CppEmitter::emitStorageType(const TypeExpr* type, bool isUnsigned,
                                  int length) {
   if (type == nullptr || type->resolved == nullptr) {
     emitType(type);
+    return;
+  }
+  // A storage declaration written with an active type parameter (`T local;`)
+  // keeps the C++ template parameter even though Sema resolved the
+  // specialization to a concrete type.
+  if (type->kind == TypeExprKind::Named &&
+      typeParams_.count(type->name) != 0) {
+    out_ << sanitize(type->name);
     return;
   }
   if (type->resolved != nullptr &&
@@ -7044,13 +7067,74 @@ void CppEmitter::emitExpr(const Expr* expr) {
       const bool implicitCaptures =
           !captureFree && expr->lambda != nullptr &&
           expr->lambda->captureList.empty();
+      const bool hasGenerics =
+          expr->lambda != nullptr && !expr->lambda->generics.empty();
+      const bool concreteGeneric =
+          hasGenerics && expr->lambda->concreteLowering;
+      const bool generic = hasGenerics && !concreteGeneric;
+      // A generic lambda lowers to a C++20 generic lambda: a closure type whose
+      // `operator()` is a template. The capture fields stay concrete, while the
+      // type parameters are only used by parameters, the return type and
+      // locals. The language is monomorphic per use; C++ instantiates exactly
+      // the specializations the program asks for. When a parameter is
+      // determined only by the target return type C++ cannot deduce it, so the
+      // single inferred specialization is emitted as a concrete closure.
+      const std::set<std::string> savedTypeParams = typeParams_;
+      const std::set<std::string> savedConcreteTypeParams =
+          concreteTypeParams_;
+      if (generic) {
+        for (const GenericParam& param : expr->lambda->generics) {
+          typeParams_.insert(param.name);
+        }
+      } else if (concreteGeneric) {
+        for (const GenericParam& param : expr->lambda->generics) {
+          concreteTypeParams_.insert(param.name);
+        }
+      }
       // A lambda with no effective captures lowers to a capture-free thunk, so
       // it can decay to a raw function pointer. `[=]` would block that even
       // when no name is captured, hence the explicit empty list.
       const std::string captures =
           captureFree ? "[]"
                       : (!implicitCaptures ? expr->lambda->captureList : "[=]");
-      out_ << captures << '(';
+      out_ << captures;
+      if (generic) {
+        out_ << '<';
+        for (std::size_t i = 0; i < expr->lambda->generics.size(); ++i) {
+          if (i != 0) {
+            out_ << ", ";
+          }
+          out_ << "typename "
+               << sanitize(expr->lambda->generics[i].name);
+        }
+        out_ << '>';
+        std::string requirements;
+        for (const GenericParam& param : expr->lambda->generics) {
+          if (param.bound == nullptr) {
+            continue;
+          }
+          const std::string name = sanitize(param.name);
+          std::string condition;
+          const Type* resolvedBound = param.bound->resolved;
+          if (resolvedBound != nullptr &&
+              resolvedBound->kind == TypeKind::Int) {
+            condition = "std::is_integral_v<" + name + ">";
+          } else if (param.bound->kind == TypeExprKind::Named) {
+            condition = "std::is_base_of_v<" +
+                        typeToString(param.bound.get()) + ", " + name + ">";
+          }
+          if (!condition.empty()) {
+            if (!requirements.empty()) {
+              requirements += " && ";
+            }
+            requirements += condition;
+          }
+        }
+        if (!requirements.empty()) {
+          out_ << " requires (" << requirements << ")";
+        }
+      }
+      out_ << '(';
       if (expr->lambda != nullptr) {
         for (std::size_t i = 0; i < expr->lambda->params.size(); ++i) {
           if (i != 0) {
@@ -7064,6 +7148,14 @@ void CppEmitter::emitExpr(const Expr* expr) {
       if (implicitCaptures) {
         // An omitted capture list copies by value and the copy is mutable.
         out_ << " mutable";
+      }
+      // Lambda parameters shadow class fields and enclosing locals inside the
+      // body, exactly like ordinary function parameters.
+      locals_.emplace_back();
+      if (expr->lambda != nullptr) {
+        for (const Param& param : expr->lambda->params) {
+          locals_.back().insert(param.name);
+        }
       }
       out_ << " -> ";
       if (expr->lambda != nullptr) {
@@ -7079,6 +7171,12 @@ void CppEmitter::emitExpr(const Expr* expr) {
         out_ << '}';
       } else {
         out_ << "void {}";
+      }
+      locals_.pop_back();
+      if (generic) {
+        typeParams_ = savedTypeParams;
+      } else if (concreteGeneric) {
+        concreteTypeParams_ = savedConcreteTypeParams;
       }
       return;
     }

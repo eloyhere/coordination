@@ -1,0 +1,41 @@
+// A generic lambda is an anonymous generic function: its type parameters are
+// inferred from a direct call or from a concrete function target, and the use
+// site is monomorphized. It is never a polymorphic first-class value.
+integer applyTwice(Function<integer, integer> fn, integer value) {
+    return fn(fn(value));
+}
+
+integer run(((integer) -> integer)* fn, integer value) {
+    return fn(value);
+}
+
+integer main() {
+    // Direct call: T is inferred from the argument; each call site is its own
+    // specialization.
+    print(([]<T>(T value): T -> value)(1));
+    print(([]<T>(T value): T -> value)("generic"));
+
+    // Concrete function target: T is specialized to integer.
+    Function<integer, integer> identity = []<T>(T value): T -> value;
+    print(identity(42));
+
+    // The parenthesized function type is the same function value target.
+    (integer) -> integer increment = []<T>(T value): T -> value + 1;
+    print(increment(41));
+
+    // A capture-free specialization can decay to a raw function pointer.
+    ((integer) -> integer)* doubled = []<T>(T value): T -> value * 2;
+    print(doubled(21));
+
+    // Passing a generic lambda as an argument specializes it to the concrete
+    // parameter type of applyTwice.
+    print(applyTwice([]<T>(T value): T -> value + 3, 4));
+    print(run([]<T>(T value): T -> value + 10, 1));
+
+    // A target that only determines the return type still specializes the
+    // lambda; that use is lowered as a concrete closure because C++ cannot
+    // deduce the parameter from the target conversion.
+    Supplier<integer> constant = []<T>(): T -> 9;
+    print(constant());
+    return 0;
+}

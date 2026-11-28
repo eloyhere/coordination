@@ -1,0 +1,42 @@
+// `<T extends Bound>` is checked when the type argument is inferred. A
+// primitive bound (`integer`) requires that primitive; a class or interface
+// bound accepts the bound type and its subclasses.
+class Base {
+public:
+    integer value;
+
+    Base(integer start) {
+        this.value = start;
+    }
+
+    integer get() {
+        return this.value;
+    }
+}
+
+class Derived extends Base {
+public:
+    Derived(integer start) : super(start) {}
+}
+
+integer main() {
+    // Direct call with an integer argument satisfies `T extends integer`.
+    integer value = ([]<T extends integer>(T item): T -> item * 2)(21);
+    print(value);
+
+    // Target specialization also satisfies the constraint.
+    Function<integer, integer> constrained =
+        []<T extends integer>(T item): T -> item + 1;
+    print(constrained(41));
+
+    // A class constraint accepts the bound and its subclasses.
+    Function<Derived, integer> readDerived =
+        []<T extends Base>(T item): integer -> item.get();
+    Derived derived = Derived(7);
+    print(readDerived(derived));
+
+    Function<Base, integer> readBase =
+        []<T extends Base>(T item): integer -> item.get();
+    print(readBase(derived));
+    return 0;
+}

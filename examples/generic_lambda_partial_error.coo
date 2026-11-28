@@ -1,0 +1,8 @@
+// The concrete target determines T from the parameter, but U is never used by
+// a parameter or the return type, so the closure remains partially
+// polymorphic and cannot be stored: E2123 rather than an unspecialized
+// `Function<T, R>` value.
+integer main() {
+    Function<integer, integer> stored = []<T, U>(T value): T -> value;
+    return stored(1);
+}

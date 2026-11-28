@@ -2413,6 +2413,61 @@ bool Parser::looksLikeLambda() const {
       }
     }
     start = i + 1;
+    // A generic lambda carries its type parameter list between the capture
+    // list and the parameter list: `[captures]<T extends Bound>(params)`.
+    // Only tokens that can appear in a parameter or bound type expression are
+    // accepted inside the angle brackets, so a non-type comparison such as
+    // `[] <= limit > (value)` is not mistaken for a generic lambda.
+    if (peek(start).kind == TokKind::Less) {
+      int angles = 0;
+      std::size_t j = start;
+      for (;; ++j) {
+        const TokKind kind = peek(j).kind;
+        if (kind == TokKind::End) {
+          return false;
+        }
+        if (kind == TokKind::Less) {
+          ++angles;
+          continue;
+        }
+        if (kind == TokKind::Greater) {
+          --angles;
+          if (angles == 0) {
+            start = j + 1;
+            break;
+          }
+          continue;
+        }
+        switch (kind) {
+          case TokKind::Identifier:
+          case TokKind::KwExtends:
+          case TokKind::Comma:
+          case TokKind::Dot:
+          case TokKind::ColonColon:
+          case TokKind::Star:
+          case TokKind::Amp:
+          case TokKind::Pipe:
+          case TokKind::LParen:
+          case TokKind::RParen:
+          case TokKind::LBracket:
+          case TokKind::RBracket:
+          case TokKind::IntegerLiteral:
+          // Primitive type spellings are keywords, not identifiers.
+          case TokKind::KwVoid:
+          case TokKind::KwInteger:
+          case TokKind::KwFix:
+          case TokKind::KwFloat:
+          case TokKind::KwRecord:
+          case TokKind::KwCharacter:
+          case TokKind::KwBoolean:
+          case TokKind::KwConst:
+          case TokKind::KwFunction:
+            break;
+          default:
+            return false;
+        }
+      }
+    }
     if (peek(start).kind != TokKind::LParen) {
       return false;
     }
@@ -2482,6 +2537,11 @@ ExprPtr Parser::parseLambda() {
     expect(TokKind::RBracket, "']' after lambda captures");
     captures += "]";
     expr->lambda->captureList = captures;
+  }
+  // `[captures]<T extends Bound, U>(...)`: the type parameters make this an
+  // anonymous generic function; they are inferred at each call/target use.
+  if (check(TokKind::Less)) {
+    expr->lambda->generics = parseGenericParams();
   }
   expr->lambda->params = parseParams();
   expect(TokKind::Colon, "':' before a lambda return type");

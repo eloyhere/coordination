@@ -1,0 +1,7 @@
+// Inferring T from the argument yields string, which does not satisfy the
+// `<T extends integer>` constraint: the call is rejected with E2124.
+integer main() {
+    string text = ([]<T extends integer>(T value): T -> value)("not an integer");
+    print(text);
+    return 0;
+}
