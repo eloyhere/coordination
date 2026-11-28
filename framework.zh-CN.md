@@ -148,7 +148,7 @@ Coordination 把“编译期计算”当作一等能力，而不是外挂一个�
 
 数值类型提供内建方法，由 Sema 识别，不进入普通 class 重载：`absolute()`、`magnitude()`、`negative()`、一元 `-`、`powerAsBase(exponent)`、`powerAsExponential(base)`、`logarithmAsBase(base)`、`logarithmAsExponential()`。方向固定：`x.powerAsBase(e)` 是 `x^e`，`x.powerAsExponential(b)` 是 `b^x`；`x.logarithmAsBase(b)` 是 `log_b(x)`，`x.logarithmAsExponential()` 是 `ln(x)`。
 
-对 `fix`，所有内建方法返回 receiver 的规范 shape。`absolute`/`negative` 精确且 checked；整数指数用平方求幂；除法、负指数幂和根按 receiver raw ULP、half away from zero 舍入；`log`/`exp`/分数指数用加宽中间值并按同 shape 舍入。溢出、除零和定义域错误（log 0/负数）checked。`integer` 的 `absolute`/`negative` 返回 integer（最小值溢出 checked），power/log/exp 返回 float（非负整数精确幂可保持 integer）；`float` 返回 float，按 IEEE 定义域处理。对可由加宽整数路径精确表示的运算，0.5 ULP 承诺成立；64/128-bit raw 的超越函数使用浮点中间值，其精度可能低于 raw 宽度（尤其 MSVC 的 `long double`），因此文档只承诺近似误差界，不伪装成正确舍入。
+对 `fix`，所有内建方法返回 receiver 的规范 shape。`absolute`/`negative` 精确且 checked；整数指数用平方求幂；除法、负指数幂和根按 receiver raw ULP、half away from zero 舍入；`log`/`exp`/分数指数使用 256-bit 定点引擎（≤64 位 shape 用 192 个小数 guard bits，128 位 shape 用 128 个）并按同 shape 舍入。`exp` 用 `k·ln2 + r` 范围缩减 + Taylor；`log` 归一化到 `[1,2)` 后用 atanh 级数；分数 `pow` 计算 `exp(y·log x)`。溢出、除零和定义域错误（log 0/负数、`log base = 1`）checked。`integer` 的 `absolute`/`negative` 返回 integer（最小值溢出 checked），power/log/exp 返回 float（非负整数精确幂可保持 integer）；`float` 返回 float，按 IEEE 定义域处理。≤64 位 shape 目标为 half-away 的正确舍入 0.5 ULP，且最终精度不依赖 `long double`。`@Length(128)` 不承诺 0.5 ULP：相对误差约 `2^-120`（参考向量实测在 1 raw ULP 以内）；已记录的例外是 128-bit base 极接近 1 且指数极大，此时证明只给出更大的 raw 单位界。这些限制属于数值契约，不是静默近似。
 
 ### 2.3 子类型与可赋值
 
@@ -1287,13 +1287,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **257 项**（1 个单元测试 + 256 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **263 项**（1 个单元测试 + 262 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 257 | 257 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 257 | 257 | 全量，`ctest -j 8` |
-| macOS | 预期 257 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 263 | 263 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 263 | 263 | 全量，`ctest -j 8` |
+| macOS | 预期 263 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2170,9 +2170,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 257 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 263 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **257 项**，且均 **257/257 通过**；macOS 注册同一套 257 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **263 项**，且均 **263/263 通过**；macOS 注册同一套 263 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 
