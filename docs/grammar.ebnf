@@ -50,6 +50,7 @@ oct-digit       = "0" .. "7" ;
 fraction-literal = dec-integer, ".", digit, { digit | "_" },
                    [ exponent ]
                  | dec-integer, exponent ;
+imaginary-literal = ( dec-integer | fraction-literal ), "i" ;
 exponent        = ( "e" | "E" ), [ "+" | "-" ], digit, { digit } ;
 
 character-lit   = "'", ( character | escape ), "'" ;
@@ -67,7 +68,7 @@ doc-comment     = "///", { ? any character except newline ? }
    function void const static virtual override final operator where
    if else let while for switch in return break continue true false null
    this super is match extern unsafe new delete
-   integer fix float record character boolean enumerate
+   integer fix float complex record character boolean enumerate
    public private protected
    `descriptor`, `description`, `reflection`, `reflector` and `proxy` are
    ordinary identifiers, not keywords. *)
@@ -289,7 +290,7 @@ lambda-expression = [ capture-list ], "(", params, ")", ":", type,
 capture-list     = "[", [ capture, { ",", capture } ], "]" ;
 capture          = identifier | "&", identifier | "=" | "&" | "this" ;
 
-literal          = integer-literal | fraction-literal
+literal          = integer-literal | fraction-literal | imaginary-literal
                  | character-lit | string-lit | "true" | "false" | "null" ;
 
 (* ------------------------------------------------------------------------- *)
