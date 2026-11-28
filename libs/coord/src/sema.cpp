@@ -956,6 +956,27 @@ void Checker::initializeBuiltins() {
   fixType_->power = 0;
   makeType(TypeKind::Float, "f32", classType_);
   floatType_ = makeType(TypeKind::Float, "float", classType_);
+  // Non-generic `complex`: two components that are either both `float`
+  // (default) or both `fix` when the declaration carries @Power.
+  complexType_ = makeType(TypeKind::Complex, "complex", classType_);
+  complexType_->pointee = floatType_;
+  const auto addComplexMethod = [&](const char* name, Type* returnType) {
+    MethodInfo method;
+    method.name = name;
+    method.returnType = returnType;
+    method.owner = complexType_;
+    method.access = Access::Public;
+    complexType_->methods.push_back(method);
+  };
+  addComplexMethod("real", floatType_);
+  addComplexMethod("imaginary", floatType_);
+  addComplexMethod("conjugate", complexType_);
+  addComplexMethod("absolute", floatType_);
+  addComplexMethod("magnitude", floatType_);
+  addComplexMethod("normalize", complexType_);
+  addComplexMethod("negative", complexType_);
+  typeMap_["complex"] = complexType_;
+  typeMap_["Complex"] = complexType_;
   const auto addFixMethod = [&](const char* name, Type* returnType) {
     MethodInfo method;
     method.name = name;
@@ -1087,6 +1108,51 @@ Type* Checker::makeFixType(int length, int radix, int power) {
   if (fixType_ != nullptr) {
     type->methods = fixType_->methods;
   }
+  Type* raw = type.get();
+  types_.push_back(std::move(type));
+  compositeTypes_[key] = raw;
+  return raw;
+}
+
+Type* Checker::makeComplexType(Type* component) {
+  if (component == nullptr) {
+    return complexType_ != nullptr ? complexType_ : errorType_;
+  }
+  if (component->kind == TypeKind::Float) {
+    return complexType_;
+  }
+  if (component->kind != TypeKind::Fix) {
+    return errorType_;
+  }
+  const std::string key =
+      "complex<fix," + std::to_string(component->length) + "," +
+      std::to_string(component->radix) + "," +
+      std::to_string(component->power) + ">";
+  const auto found = compositeTypes_.find(key);
+  if (found != compositeTypes_.end()) {
+    return found->second;
+  }
+  auto type = std::make_unique<Type>();
+  type->kind = TypeKind::Complex;
+  type->name = "complex";
+  type->base = classType_;
+  type->pointee = component;
+  type->builtin = true;
+  const auto addMethod = [&](const char* name, Type* returnType) {
+    MethodInfo method;
+    method.name = name;
+    method.returnType = returnType;
+    method.owner = type.get();
+    method.access = Access::Public;
+    type->methods.push_back(method);
+  };
+  addMethod("real", component);
+  addMethod("imaginary", component);
+  addMethod("conjugate", type.get());
+  addMethod("absolute", component);
+  addMethod("magnitude", component);
+  addMethod("normalize", type.get());
+  addMethod("negative", type.get());
   Type* raw = type.get();
   types_.push_back(std::move(type));
   compositeTypes_[key] = raw;
@@ -1691,6 +1757,19 @@ Type* Checker::resolveNamedType(TypeExpr* type, bool allowMeta) {
                        "unknown type '" + type->name + "'");
     return errorType_;
   }
+  // `complex` is a non-generic builtin: the component is `float` by default
+  // and becomes `fix` through @Power on the declaration/type position.
+  if (found->kind == TypeKind::Complex) {
+    if (!type->args.empty()) {
+      diagnostics_.error(
+          type->span, "E2003",
+          "'complex' is not generic and takes no type arguments; it is float "
+          "by default and fix with @Power (nested complex components are not "
+          "supported)");
+      return errorType_;
+    }
+    return found;
+  }
   if (found->kind == TypeKind::Interface && found->functional) {
     return instantiateCallableInterface(found, type, allowMeta);
   }
@@ -1774,6 +1853,74 @@ Type* Checker::resolveNumericType(TypeExpr* type, Type* base) {
                          type->hasNumericPower;
   if (!annotated) {
     return base;
+  }
+  if (base->kind == TypeKind::Complex) {
+    int length = 0;
+    if (type->hasNumericLength) {
+      if (type->numericLength == std::numeric_limits<int>::min()) {
+        diagnostics_.error(type->numericLengthSpan, "E2056",
+                           "@Length requires an integer literal width");
+      } else if (type->numericLength != 8 && type->numericLength != 16 &&
+                 type->numericLength != 32 && type->numericLength != 64 &&
+                 type->numericLength != 128) {
+        diagnostics_.error(type->numericLengthSpan, "E2056",
+                           "@Length width must be 8, 16, 32, 64 or 128");
+      } else {
+        length = type->numericLength;
+      }
+    }
+    int radix = 0;
+    if (type->hasNumericRadix) {
+      if (type->numericRadix == std::numeric_limits<int>::min()) {
+        diagnostics_.error(type->numericRadixSpan, "E2100",
+                           "@Radix requires an integer literal base");
+      } else if (type->numericRadix < 2) {
+        diagnostics_.error(type->numericRadixSpan, "E2100",
+                           "@Radix must be an integer >= 2");
+      } else {
+        radix = type->numericRadix;
+      }
+    }
+    if (!type->hasNumericPower) {
+      // Without @Power both components stay float; only the language's default
+      // 64-bit float width is implemented for complex components.
+      if (type->hasNumericLength && length != 0 && length != 64) {
+        diagnostics_.error(
+            type->numericLengthSpan, "E2102",
+            "@Length on a float complex supports only 64; add @Power to select "
+            "a fix raw width");
+      }
+      if (type->hasNumericRadix) {
+        diagnostics_.error(
+            type->numericRadixSpan, "E2101",
+            "@Radix on 'complex' requires @Power (it is the fix scale base)");
+      }
+      return base;
+    }
+    if (type->numericPower == std::numeric_limits<int>::min()) {
+      diagnostics_.error(type->numericPowerSpan, "E2106",
+                         "@Power requires an integer literal exponent");
+      return base;
+    }
+    const int targetLength = length != 0 ? length : 64;
+    const int targetRadix = radix != 0 ? radix : 10;
+    if (targetLength != 8 && targetLength != 16 && targetLength != 32 &&
+        targetLength != 64 && targetLength != 128) {
+      diagnostics_.error(type->span, "E2102",
+                         "@Length(" + std::to_string(targetLength) +
+                             ") for a fix complex component is not supported; "
+                             "fix raw widths are 8, 16, 32, 64 or 128");
+      return base;
+    }
+    if (!fixPowerScaleFits(targetRadix, type->numericPower)) {
+      diagnostics_.error(type->numericPowerSpan, "E2102",
+                         "@Power(" + std::to_string(type->numericPower) +
+                             ") does not fit a 64-bit raw at radix " +
+                             std::to_string(targetRadix));
+      return base;
+    }
+    return makeComplexType(
+        makeFixType(targetLength, targetRadix, type->numericPower));
   }
   const bool numeric = base->kind == TypeKind::Int ||
                        base->kind == TypeKind::Fix ||
@@ -2039,6 +2186,113 @@ bool Checker::coerceFractionLiteral(Expr* expr, Type* target,
   literal->resolvedType = target;
   expr->resolvedType = target;
   return true;
+}
+
+bool Checker::coerceImaginaryLiteral(Expr* expr, Type* target,
+                                     bool targetPowerExplicit, Span span) {
+  if (expr == nullptr || expr->kind != ExprKind::ImaginaryLit ||
+      target == nullptr || target->kind != TypeKind::Complex) {
+    return false;
+  }
+  Type* component = target->pointee;
+  if (component == nullptr || component->kind != TypeKind::Fix) {
+    expr->resolvedType = target;
+    return target->pointee != nullptr &&
+           target->pointee->kind == TypeKind::Float;
+  }
+  if (!targetPowerExplicit) {
+    diagnostics_.error(
+        span, "E2103",
+        "an imaginary literal with a fix component requires an explicit "
+        "@Power on 'complex'; add e.g. @Power(2) or use the default float "
+        "complex");
+    return false;
+  }
+  if (expr->fractionText.empty()) {
+    // Integer imaginary literal: codegen emits Fix::fromInteger.
+    expr->resolvedType = target;
+    return true;
+  }
+  std::int64_t raw = 0;
+  if (component->length == 128) {
+    std::uint64_t high = 0;
+    std::uint64_t low = 0;
+    if (!encodeFixLiteral128(expr->fractionText, component->radix,
+                             component->power, high, low)) {
+      diagnostics_.error(expr->span, "E2105",
+                         "imaginary literal '" + expr->fractionText +
+                             "' does not fit a 128-bit fix raw at @Power(" +
+                             std::to_string(component->power) + "), @Radix(" +
+                             std::to_string(component->radix) + ")");
+      return false;
+    }
+    expr->fixRaw = 0;
+    expr->fixRawHigh = high;
+    expr->fixRawLow = low;
+    expr->fixRawWide = true;
+    expr->fixLiteral = true;
+    expr->resolvedType = target;
+    return true;
+  }
+  if (!encodeFixLiteral(expr->fractionText, component->radix,
+                        component->power, raw)) {
+    diagnostics_.error(expr->span, "E2105",
+                       "imaginary literal '" + expr->fractionText +
+                           "' does not fit a 64-bit fix raw at @Power(" +
+                           std::to_string(component->power) + "), @Radix(" +
+                           std::to_string(component->radix) + ")");
+    return false;
+  }
+  expr->fixRaw = raw;
+  expr->fixRawHigh = raw < 0 ? ~std::uint64_t{0} : 0;
+  expr->fixRawLow = static_cast<std::uint64_t>(raw);
+  expr->fixRawWide = false;
+  expr->fixLiteral = true;
+  std::int64_t minimum = 0;
+  std::int64_t maximum = 0;
+  fixRawRange(component->length, minimum, maximum);
+  if (raw < minimum || raw > maximum) {
+    diagnostics_.error(expr->span, "E2105",
+                       "imaginary literal '" + expr->fractionText +
+                           "' does not fit the target @Length(" +
+                           std::to_string(component->length) + ") fix raw");
+    expr->fixLiteral = false;
+    return false;
+  }
+  expr->resolvedType = target;
+  return true;
+}
+
+void Checker::applyComplexTargetContext(Expr* value, Type* target,
+                                        bool targetExplicit, Span span) {
+  if (value == nullptr || target == nullptr ||
+      target->kind != TypeKind::Complex) {
+    return;
+  }
+  Expr* literal = value;
+  while (literal != nullptr && literal->kind == ExprKind::Unary &&
+         (literal->op == "+" || literal->op == "-")) {
+    literal = literal->lhs.get();
+  }
+  if (literal == nullptr || literal->kind != ExprKind::ImaginaryLit) {
+    return;
+  }
+  if (literal->resolvedType == target) {
+    value->resolvedType = target;
+    return;
+  }
+  if (target->pointee != nullptr &&
+      target->pointee->kind == TypeKind::Fix && targetExplicit) {
+    if (coerceImaginaryLiteral(literal, target, true, literal->span)) {
+      value->resolvedType = target;
+    }
+  } else if (target->pointee != nullptr &&
+             target->pointee->kind == TypeKind::Fix) {
+    diagnostics_.error(
+        span, "E2109",
+        "converting an imaginary literal to the fix component of 'complex' "
+        "requires an explicit @Power on the target type");
+  }
 }
 
 void Checker::checkIntegerLiteralTarget(const Expr* value, Type* target,
@@ -3257,13 +3511,19 @@ void Checker::checkClass(Decl& decl) {
     }
     if (member->init) {
       Type* savedExpected = expectedFixTarget_;
+      Type* savedComplexExpected = expectedComplexTarget_;
       if (fieldType != nullptr && fieldType->kind == TypeKind::Fix &&
           (member->hasLength || member->hasRadix || member->hasPower)) {
         expectedFixTarget_ = fieldType;
       }
+      if (fieldType != nullptr && fieldType->kind == TypeKind::Complex) {
+        expectedComplexTarget_ = fieldType;
+      }
       Type* initType = checkExpr(member->init.get());
       expectedFixTarget_ = savedExpected;
+      expectedComplexTarget_ = savedComplexExpected;
       bool coercedFixLiteral = false;
+      bool coercedComplexLiteral = false;
       if (fieldType != nullptr && fieldType->kind == TypeKind::Fix) {
         coercedFixLiteral = coerceFractionLiteral(
             member->init.get(), fieldType, member->hasPower, member->span);
@@ -3273,6 +3533,11 @@ void Checker::checkClass(Decl& decl) {
             member->span);
         checkIntegerLiteralTarget(member->init.get(), fieldType,
                                   member->span);
+      } else if (fieldType != nullptr &&
+                 fieldType->kind == TypeKind::Complex) {
+        applyComplexTargetContext(member->init.get(), fieldType,
+                                  member->hasPower, member->span);
+        coercedComplexLiteral = member->init->resolvedType == fieldType;
       }
       if (initType != nullptr && initType->kind == TypeKind::Null) {
         if (!optionalField) {
@@ -3280,8 +3545,10 @@ void Checker::checkClass(Decl& decl) {
                              "null requires an @Optional field");
         }
       } else {
-        requireAssignable(coercedFixLiteral ? fieldType : initType, fieldType,
-                          member->span, "field initializer");
+        requireAssignable(coercedFixLiteral || coercedComplexLiteral
+                              ? fieldType
+                              : initType,
+                          fieldType, member->span, "field initializer");
       }
     }
     type->fields.push_back(
@@ -4492,12 +4759,17 @@ void Checker::checkConst(Decl& decl) {
   copyNumericMetadata(decl.type.get(), decl.length, decl.radix, decl.power,
                       decl.hasLength, decl.hasRadix, decl.hasPower);
   Type* savedExpected = expectedFixTarget_;
+  Type* savedComplexExpected = expectedComplexTarget_;
   if (declared != nullptr && declared->kind == TypeKind::Fix &&
       (decl.hasLength || decl.hasRadix || decl.hasPower)) {
     expectedFixTarget_ = declared;
   }
+  if (declared != nullptr && declared->kind == TypeKind::Complex) {
+    expectedComplexTarget_ = declared;
+  }
   Type* initType = decl.init ? checkExpr(decl.init.get()) : errorType_;
   expectedFixTarget_ = savedExpected;
+  expectedComplexTarget_ = savedComplexExpected;
   if (declared == nullptr) {
     declared = initType;
   } else if (decl.init) {
@@ -4506,9 +4778,16 @@ void Checker::checkConst(Decl& decl) {
     applyFixTargetContext(decl.init.get(), declared,
                           decl.hasLength || decl.hasRadix || decl.hasPower,
                           decl.span);
+    bool coercedComplexLiteral = false;
+    if (declared->kind == TypeKind::Complex) {
+      applyComplexTargetContext(decl.init.get(), declared, decl.hasPower,
+                                decl.span);
+      coercedComplexLiteral = decl.init->resolvedType == declared;
+    }
     checkIntegerLiteralTarget(decl.init.get(), declared, decl.span);
-    requireAssignable(coercedFixLiteral ? declared : initType, declared,
-                      decl.span, "constant initializer");
+    requireAssignable(coercedFixLiteral || coercedComplexLiteral ? declared
+                                                                 : initType,
+                      declared, decl.span, "constant initializer");
   }
   decl.resolvedType = declared;
   if (decl.type == nullptr && declared != nullptr) {
@@ -4578,6 +4857,16 @@ bool Checker::assignable(Type* from, Type* to) const {
   }
   if (from == nullptr || to == nullptr) {
     return false;
+  }
+  if (to->kind == TypeKind::Complex) {
+    if (from->kind != TypeKind::Complex) {
+      return false;
+    }
+    // Canonical copies are implicit. A component representation change
+    // (float complex <-> fix complex) is explicit through the target type; the
+    // literal paths coerce through @Power and everything else must convert with
+    // toFloat/toInteger (fix) and an annotated target.
+    return from->pointee == to->pointee;
   }
   // Numeric conversions. Widening within a family is implicit; conversions
   // that change representation (integer -> fix, fix -> float/integer,
@@ -5120,6 +5409,11 @@ Type* Checker::checkExpr(Expr* expr) {
     // Only a direct binary initializer consumes an explicit fix target; do not
     // leak it into nested expressions under a unary/conditional node.
     expectedFixTarget_ = nullptr;
+    // A bare imaginary literal is the one non-binary node that reads the
+    // complex target directly; everything else consumes it through a binary.
+    if (expr->kind != ExprKind::ImaginaryLit) {
+      expectedComplexTarget_ = nullptr;
+    }
   }
   switch (expr->kind) {
     case ExprKind::Lambda:
@@ -5140,6 +5434,24 @@ Type* Checker::checkExpr(Expr* expr) {
       }
       expr->resolvedType = floatType_;
       return floatType_;
+    case ExprKind::ImaginaryLit: {
+      if (expr->resolvedType != nullptr &&
+          expr->resolvedType->kind == TypeKind::Complex) {
+        return expr->resolvedType;
+      }
+      Type* target = expectedComplexTarget_;
+      if (target != nullptr && target->kind == TypeKind::Complex) {
+        if (target->pointee != nullptr &&
+            target->pointee->kind == TypeKind::Fix) {
+          coerceImaginaryLiteral(expr, target, true, expr->span);
+          return expr->resolvedType;
+        }
+        expr->resolvedType = target;
+        return target;
+      }
+      expr->resolvedType = complexType_;
+      return complexType_;
+    }
     case ExprKind::CharLit:
       expr->resolvedType = charType_;
       return charType_;
@@ -5291,6 +5603,18 @@ Type* Checker::checkUnary(Expr* expr) {
     return boolType_;
   }
   if (!numericLike(operand)) {
+    if (operand != nullptr && operand->kind == TypeKind::Complex &&
+        (expr->op == "-" || expr->op == "+")) {
+      expr->resolvedType = operand;
+      return operand;
+    }
+    if (operand != nullptr && operand->kind == TypeKind::Complex) {
+      diagnostics_.error(expr->span, "E2005",
+                         "unary '" + expr->op +
+                             "' is not defined for complex");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
     diagnostics_.error(expr->span, "E2005",
                        "unary '" + expr->op + "' requires a numeric operand");
     expr->resolvedType = errorType_;
@@ -5303,12 +5627,24 @@ Type* Checker::checkUnary(Expr* expr) {
 Type* Checker::checkBinary(Expr* expr) {
   Type* expectedFix = expectedFixTarget_;
   expectedFixTarget_ = nullptr;
+  Type* expectedComplex = expectedComplexTarget_;
+  expectedComplexTarget_ = nullptr;
+  if (expr->lhs != nullptr &&
+      expr->lhs->kind == ExprKind::ImaginaryLit) {
+    expectedComplexTarget_ = expectedComplex;
+  }
   Type* lhs = checkExpr(expr->lhs.get());
+  expectedComplexTarget_ = nullptr;
+  if (expr->rhs != nullptr &&
+      expr->rhs->kind == ExprKind::ImaginaryLit) {
+    expectedComplexTarget_ = expectedComplex;
+  }
   std::vector<std::pair<std::string, bool>> undo;
   if (expr->op == "&&") {
     applyOptionalNarrowing(expr->lhs.get(), true, undo);
   }
   Type* rhs = checkExpr(expr->rhs.get());
+  expectedComplexTarget_ = nullptr;
   restoreOptionalNarrowing(undo);
 
   // A fractional literal has no fixed-point shape of its own; when the other
@@ -5323,16 +5659,62 @@ Type* Checker::checkBinary(Expr* expr) {
     lhs = checkExpr(expr->lhs.get());
   }
 
+  // `@Power(n) complex z = 1.5 + 2.5i;`: the imaginary operand is already
+  // encoded into the target fix component, so encode the fractional real (or
+  // imaginary) operand into the same component shape before typing the binary
+  // expression.
+  if (lhs != nullptr && lhs->kind == TypeKind::Complex &&
+      lhs->pointee != nullptr && lhs->pointee->kind == TypeKind::Fix &&
+      isFractionLiteral(expr->rhs.get())) {
+    coerceFractionLiteral(expr->rhs.get(), lhs->pointee, true, expr->rhs->span);
+    rhs = checkExpr(expr->rhs.get());
+  } else if (rhs != nullptr && rhs->kind == TypeKind::Complex &&
+             rhs->pointee != nullptr &&
+             rhs->pointee->kind == TypeKind::Fix &&
+             isFractionLiteral(expr->lhs.get())) {
+    coerceFractionLiteral(expr->lhs.get(), rhs->pointee, true,
+                          expr->lhs->span);
+    lhs = checkExpr(expr->lhs.get());
+  }
+
   const bool lhsFix = lhs != nullptr && lhs->kind == TypeKind::Fix;
   const bool rhsFix = rhs != nullptr && rhs->kind == TypeKind::Fix;
   const bool lhsInt = lhs != nullptr && lhs->kind == TypeKind::Int;
   const bool rhsInt = rhs != nullptr && rhs->kind == TypeKind::Int;
   const bool lhsFloat = lhs != nullptr && lhs->kind == TypeKind::Float;
   const bool rhsFloat = rhs != nullptr && rhs->kind == TypeKind::Float;
+  const bool lhsComplex = lhs != nullptr && lhs->kind == TypeKind::Complex;
+  const bool rhsComplex = rhs != nullptr && rhs->kind == TypeKind::Complex;
 
   if (expr->op == "&&" || expr->op == "||") {
     requireAssignable(lhs, boolType_, expr->span, "logical operator");
     requireAssignable(rhs, boolType_, expr->span, "logical operator");
+    expr->resolvedType = boolType_;
+    return boolType_;
+  }
+
+  if (isComparisonOperator(expr->op) && (lhsComplex || rhsComplex)) {
+    const bool equality = expr->op == "==" || expr->op == "!=";
+    if (equality && lhsComplex && rhsComplex &&
+        lhs->pointee == rhs->pointee) {
+      expr->resolvedType = boolType_;
+      return boolType_;
+    }
+    if (equality) {
+      diagnostics_.error(
+          expr->span, "E2005",
+          "cannot compare 'complex' with '" +
+              (lhsComplex ? (rhs != nullptr ? rhs->name : "<error>")
+                          : (lhs != nullptr ? lhs->name : "<error>")) +
+              "'; complex equality requires two values of the same component "
+              "shape");
+    } else {
+      diagnostics_.error(
+          expr->span, "E2005",
+          "ordering operators ('<', '<=', '>', '>=') are not defined for "
+          "complex; compare absolute()/magnitude() or the real()/imaginary() "
+          "components");
+    }
     expr->resolvedType = boolType_;
     return boolType_;
   }
@@ -5428,6 +5810,68 @@ Type* Checker::checkBinary(Expr* expr) {
     }
     expr->resolvedType = intType_;
     return intType_;
+  }
+
+  if (lhsComplex || rhsComplex) {
+    if (expr->op != "+" && expr->op != "-" && expr->op != "*" &&
+        expr->op != "/") {
+      diagnostics_.error(expr->span, "E2005",
+                         "operator '" + expr->op +
+                             "' is not defined for complex; only +, -, * and / "
+                             "are supported");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    Type* complexOperand = lhsComplex ? lhs : rhs;
+    Type* component = complexOperand->pointee;
+    if (lhsComplex && rhsComplex) {
+      if (lhs->pointee == rhs->pointee) {
+        expr->resolvedType = lhs;
+        return lhs;
+      }
+      diagnostics_.error(
+          expr->span, "E2108",
+          "complex operands must share the same component type (@Power fix "
+          "shape); convert through an annotated target");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    Type* scalar = lhsComplex ? rhs : lhs;
+    const TypeKind scalarKind = scalar != nullptr ? scalar->kind
+                                                   : TypeKind::Error;
+    if (scalarKind == TypeKind::Int) {
+      expr->resolvedType = complexOperand;
+      return complexOperand;
+    }
+    if (scalarKind == TypeKind::Float) {
+      if (component != nullptr && component->kind == TypeKind::Float) {
+        expr->resolvedType = complexOperand;
+        return complexOperand;
+      }
+      diagnostics_.error(
+          expr->span, "E2005",
+          "cannot mix a fix-component complex with 'float'; convert "
+          "explicitly (toFloat/toInteger on fix is not implicit) or add "
+          "@Power to make the complex fix");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    if (scalarKind == TypeKind::Fix) {
+      if (component != nullptr && component->kind == TypeKind::Fix) {
+        expr->resolvedType = complexOperand;
+        return complexOperand;
+      }
+      diagnostics_.error(expr->span, "E2005",
+                         "cannot mix a float complex with 'fix'; convert "
+                         "explicitly through the target type");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    diagnostics_.error(expr->span, "E2005",
+                       "operator '" + expr->op +
+                           "' requires a numeric scalar operand for complex");
+    expr->resolvedType = errorType_;
+    return errorType_;
   }
 
   if (!numericLike(lhs) || !numericLike(rhs)) {
@@ -5626,14 +6070,19 @@ Type* Checker::checkAssign(Expr* expr) {
     rhs = lhs;
   } else {
     Type* savedExpected = expectedFixTarget_;
+    Type* savedComplexExpected = expectedComplexTarget_;
     const bool lhsExplicit =
         lhs != nullptr && lhs->kind == TypeKind::Fix &&
         targetHasFixAnnotations(expr->lhs.get());
     if (lhsExplicit) {
       expectedFixTarget_ = lhs;
     }
+    if (lhs != nullptr && lhs->kind == TypeKind::Complex) {
+      expectedComplexTarget_ = lhs;
+    }
     rhs = checkExpr(expr->rhs.get());
     expectedFixTarget_ = savedExpected;
+    expectedComplexTarget_ = savedComplexExpected;
   }
   if (!optional && expr->rhs != nullptr &&
       expr->rhs->kind == ExprKind::Name) {
@@ -5668,6 +6117,7 @@ Type* Checker::checkAssign(Expr* expr) {
     }
   } else {
     bool coercedFixLiteral = false;
+    bool coercedComplexLiteral = false;
     if (lhs != nullptr && lhs->kind == TypeKind::Fix && expr->rhs != nullptr) {
       coercedFixLiteral =
           coerceFractionLiteral(expr->rhs.get(), lhs,
@@ -5677,9 +6127,15 @@ Type* Checker::checkAssign(Expr* expr) {
                             targetHasFixAnnotations(expr->lhs.get()),
                             expr->span);
       checkIntegerLiteralTarget(expr->rhs.get(), lhs, expr->span);
+    } else if (lhs != nullptr && lhs->kind == TypeKind::Complex &&
+               expr->rhs != nullptr) {
+      applyComplexTargetContext(expr->rhs.get(), lhs,
+                                targetHasFixAnnotations(expr->lhs.get()),
+                                expr->span);
+      coercedComplexLiteral = expr->rhs->resolvedType == lhs;
     }
-    requireAssignable(coercedFixLiteral ? lhs : rhs, lhs, expr->span,
-                      "assignment");
+    requireAssignable(coercedFixLiteral || coercedComplexLiteral ? lhs : rhs,
+                      lhs, expr->span, "assignment");
   }
   if (expr->rhs != nullptr && expr->lhs != nullptr) {
     const int borrowDepth = expr->rhs->borrowDepth;
@@ -7686,9 +8142,13 @@ void Checker::checkStmt(Stmt* stmt) {
       }
       checkIntegerLiteralTarget(stmt->expr.get(), type, stmt->span);
       Type* savedExpected = expectedFixTarget_;
+      Type* savedComplexExpected = expectedComplexTarget_;
       if (type != nullptr && type->kind == TypeKind::Fix &&
           (stmt->hasLength || stmt->hasRadix || stmt->hasPower)) {
         expectedFixTarget_ = type;
+      }
+      if (type != nullptr && type->kind == TypeKind::Complex) {
+        expectedComplexTarget_ = type;
       }
       if (stmt->expr != nullptr &&
           stmt->expr->kind == ExprKind::ArrayLit) {
@@ -7727,6 +8187,7 @@ void Checker::checkStmt(Stmt* stmt) {
         initType = stmt->expr ? checkExpr(stmt->expr.get()) : nullptr;
       }
       expectedFixTarget_ = savedExpected;
+      expectedComplexTarget_ = savedComplexExpected;
       if (!stmt->isOptional && stmt->expr != nullptr &&
           stmt->expr->kind == ExprKind::Name) {
         checkOptionalDirectAccess(stmt->expr.get(), "implicit conversion");
@@ -7760,6 +8221,13 @@ void Checker::checkStmt(Stmt* stmt) {
                                 stmt->hasLength || stmt->hasRadix ||
                                     stmt->hasPower,
                                 stmt->span);
+          if (type->kind == TypeKind::Complex) {
+            applyComplexTargetContext(stmt->expr.get(), type, stmt->hasPower,
+                                      stmt->span);
+            if (stmt->expr->resolvedType == type) {
+              initType = type;
+            }
+          }
         }
         if (coercedFixLiteral) {
           initType = type;
@@ -8254,13 +8722,28 @@ void Checker::checkStmt(Stmt* stmt) {
           actual = expected;
         } else {
           Type* savedExpected = expectedFixTarget_;
+          Type* savedComplexExpected = expectedComplexTarget_;
           if (expected->kind == TypeKind::Fix && currentFunction_ != nullptr &&
               (currentFunction_->hasLength || currentFunction_->hasRadix ||
                currentFunction_->hasPower)) {
             expectedFixTarget_ = expected;
           }
+          if (expected->kind == TypeKind::Complex) {
+            expectedComplexTarget_ = expected;
+          }
           actual = checkExpr(stmt->expr.get());
           expectedFixTarget_ = savedExpected;
+          expectedComplexTarget_ = savedComplexExpected;
+          if (expected->kind == TypeKind::Complex &&
+              currentFunction_ != nullptr &&
+              (currentFunction_->hasLength || currentFunction_->hasRadix ||
+               currentFunction_->hasPower)) {
+            applyComplexTargetContext(stmt->expr.get(), expected, true,
+                                      stmt->span);
+            if (stmt->expr->resolvedType == expected) {
+              actual = expected;
+            }
+          }
         }
         checkClosureEscape(stmt->expr.get(), "be returned from the function");
         if (stmt->expr->kind == ExprKind::Unary && stmt->expr->op == "&") {

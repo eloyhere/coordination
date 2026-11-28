@@ -50,6 +50,7 @@ struct ObjectField {
 enum class ExprKind {
   IntLit,
   FractionLit,
+  ImaginaryLit,
   CharLit,
   BoolLit,
   StringLit,

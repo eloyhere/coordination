@@ -1,0 +1,9 @@
+// A fix-component complex does not mix implicitly with float; convert through
+// an annotated target or an explicit float operation instead.
+integer main() {
+    @Power(2) complex value = 2 + 7i;
+    float factor = 1.5;
+    complex mixed = value + factor;
+    print(mixed.real());
+    return 0;
+}

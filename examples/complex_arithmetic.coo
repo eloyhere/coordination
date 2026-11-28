@@ -1,0 +1,49 @@
+// Complex arithmetic: component-wise +/-, (ac-bd)+(ad+bc)i for *, and the
+// conjugate division ((ac+bd)+(bc-ad)i)/(c^2+d^2) for /. Scalar operands
+// follow the existing integer/float promotion rules.
+integer main() {
+    complex a = 1.0 + 2.0i;
+    complex b = 3.0 - 4.0i;
+
+    complex sum = a + b;
+    complex diff = a - b;
+    complex product = a * b;
+    complex quotient = a / b;
+
+    print(sum.real());        // 4
+    print(sum.imaginary());   // -2
+    print(diff.real());       // -2
+    print(diff.imaginary());  // 6
+    print(product.real());    // 11
+    print(product.imaginary());  // 2
+    print(quotient.real());      // -0.2
+    print(quotient.imaginary()); // 0.4
+
+    complex left = 2 + a;
+    complex right = a + 2;
+    complex scaled = a * 2;
+    complex halved = a / 2;
+    complex reciprocal = 2 / a;
+    print(left.real());         // 3
+    print(left.imaginary());    // 2
+    print(right.real());        // 3
+    print(right.imaginary());   // 2
+    print(scaled.real());       // 2
+    print(scaled.imaginary());  // 4
+    print(halved.real());       // 0.5
+    print(halved.imaginary());  // 1
+    print(reciprocal.real());     // 0.4
+    print(reciprocal.imaginary()); // -0.8
+
+    print(a == a);  // true
+    print(a != b);  // true
+
+    complex negated = -a;
+    print(negated.real());       // -1
+    print(negated.imaginary());  // -2
+
+    a += b;
+    print(a.real());       // 4
+    print(a.imaginary());  // -2
+    return 0;
+}

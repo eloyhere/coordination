@@ -1,0 +1,5 @@
+// Nesting complex components is rejected: `complex` has no type argument.
+integer main() {
+    complex<complex> invalid;
+    return 0;
+}

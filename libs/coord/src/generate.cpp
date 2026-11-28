@@ -245,6 +245,9 @@ std::string CppEmitter::cppTypeName(const Type* type) const {
            std::to_string(type->radix) + ", " + std::to_string(type->length) +
            ">";
   }
+  if (type->kind == TypeKind::Complex) {
+    return "coord_rt::Complex<" + cppTypeName(type->pointee) + ">";
+  }
   const std::string& name = type->name;
   if (name == "integer") {
     return "std::int64_t";
@@ -278,6 +281,10 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
     case TypeExprKind::Named: {
       if (type->resolved != nullptr &&
           type->resolved->kind == TypeKind::Fix) {
+        return cppTypeName(type->resolved);
+      }
+      if (type->resolved != nullptr &&
+          type->resolved->kind == TypeKind::Complex) {
         return cppTypeName(type->resolved);
       }
       if (type->resolved != nullptr &&
@@ -465,6 +472,11 @@ void CppEmitter::emitStorageType(const TypeExpr* type, bool isUnsigned,
   }
   if (type->resolved != nullptr &&
       type->resolved->kind == TypeKind::Fix) {
+    out_ << cppTypeName(type->resolved);
+    return;
+  }
+  if (type->resolved != nullptr &&
+      type->resolved->kind == TypeKind::Complex) {
     out_ << cppTypeName(type->resolved);
     return;
   }
@@ -3093,6 +3105,225 @@ void print(const Fix<Power, Radix, Length>& value) {
   out_ << "inline void sleepMillis(std::int64_t ms) {\n";
   out_ << "  std::this_thread::sleep_for(std::chrono::milliseconds(ms));\n";
   out_ << "}\n";
+  out_ << R"COORD(
+// Non-generic complex value type: two components, no heap and no boxing.
+// The component is `double` for the default `complex` and a canonical
+// `coord_rt::Fix` shape for `@Power` complexes. Storage members are named
+// re/im because `real()`/`imaginary()` are the language methods.
+template <class T>
+struct ComplexMath {
+  static double toDouble(const T& value) { return static_cast<double>(value); }
+  static T fromDouble(double value) { return static_cast<T>(value); }
+};
+template <std::int64_t P, std::int64_t R, int L>
+struct ComplexMath<Fix<P, R, L>> {
+  static double toDouble(const Fix<P, R, L>& value) { return value.toFloat(); }
+  static Fix<P, R, L> fromDouble(double value) {
+    return Fix<P, R, L>::fromDouble(value);
+  }
+};
+template <class T>
+struct Complex {
+  T re{};
+  T im{};
+  Complex() = default;
+  Complex(T realValue, T imaginaryValue) : re(realValue), im(imaginaryValue) {}
+  template <class U>
+  Complex(const Complex<U>& other)
+      : re(static_cast<T>(other.re)), im(static_cast<T>(other.im)) {}
+  T real() const { return re; }
+  T imaginary() const { return im; }
+  Complex conjugate() const { return Complex(re, -im); }
+  Complex negative() const { return Complex(-re, -im); }
+  T absolute() const {
+    return ComplexMath<T>::fromDouble(
+        std::hypot(ComplexMath<T>::toDouble(re),
+                   ComplexMath<T>::toDouble(im)));
+  }
+  T magnitude() const { return absolute(); }
+  Complex normalize() const {
+    const double r = ComplexMath<T>::toDouble(re);
+    const double i = ComplexMath<T>::toDouble(im);
+    if (r == 0.0 && i == 0.0) {
+      std::cerr << "complex normalize of zero vector\n";
+      std::abort();
+    }
+    const double length = std::hypot(r, i);
+    return Complex(ComplexMath<T>::fromDouble(r / length),
+                   ComplexMath<T>::fromDouble(i / length));
+  }
+  Complex& operator+=(const Complex& other) {
+    re = re + other.re;
+    im = im + other.im;
+    return *this;
+  }
+  Complex& operator-=(const Complex& other) {
+    re = re - other.re;
+    im = im - other.im;
+    return *this;
+  }
+  Complex& operator*=(const Complex& other) {
+    const T nextReal = re * other.re - im * other.im;
+    const T nextImaginary = re * other.im + im * other.re;
+    re = nextReal;
+    im = nextImaginary;
+    return *this;
+  }
+  Complex& operator/=(const Complex& other) {
+    const T denominator = other.re * other.re + other.im * other.im;
+    if (denominator == T{}) {
+      std::cerr << "complex division by zero\n";
+      std::abort();
+    }
+    const T nextReal = (re * other.re + im * other.im) / denominator;
+    const T nextImaginary = (im * other.re - re * other.im) / denominator;
+    re = nextReal;
+    im = nextImaginary;
+    return *this;
+  }
+};
+template <class T>
+Complex<T> operator+(const Complex<T>& a, const Complex<T>& b) {
+  return Complex<T>(a.re + b.re, a.im + b.im);
+}
+template <class T>
+Complex<T> operator-(const Complex<T>& a, const Complex<T>& b) {
+  return Complex<T>(a.re - b.re, a.im - b.im);
+}
+template <class T>
+Complex<T> operator*(const Complex<T>& a, const Complex<T>& b) {
+  return Complex<T>(a.re * b.re - a.im * b.im,
+                    a.re * b.im + a.im * b.re);
+}
+template <class T>
+Complex<T> operator/(const Complex<T>& a, const Complex<T>& b) {
+  const T denominator = b.re * b.re + b.im * b.im;
+  if (denominator == T{}) {
+    std::cerr << "complex division by zero\n";
+    std::abort();
+  }
+  return Complex<T>((a.re * b.re + a.im * b.im) / denominator,
+                    (a.im * b.re - a.re * b.im) / denominator);
+}
+template <class T>
+bool operator==(const Complex<T>& a, const Complex<T>& b) {
+  return a.re == b.re && a.im == b.im;
+}
+template <class T>
+bool operator!=(const Complex<T>& a, const Complex<T>& b) {
+  return !(a == b);
+}
+template <class T>
+Complex<T> operator-(const Complex<T>& value) {
+  return value.negative();
+}
+template <class T>
+Complex<T> operator+(const Complex<T>& value) {
+  return value;
+}
+template <class T>
+Complex<T> operator+(const Complex<T>& a, std::int64_t b) {
+  return Complex<T>(a.re + T(b), a.im);
+}
+template <class T>
+Complex<T> operator+(std::int64_t a, const Complex<T>& b) {
+  return Complex<T>(T(a) + b.re, b.im);
+}
+template <class T>
+Complex<T> operator-(const Complex<T>& a, std::int64_t b) {
+  return Complex<T>(a.re - T(b), a.im);
+}
+template <class T>
+Complex<T> operator-(std::int64_t a, const Complex<T>& b) {
+  return Complex<T>(T(a) - b.re, -b.im);
+}
+template <class T>
+Complex<T> operator*(const Complex<T>& a, std::int64_t b) {
+  return Complex<T>(a.re * T(b), a.im * T(b));
+}
+template <class T>
+Complex<T> operator*(std::int64_t a, const Complex<T>& b) {
+  return b * a;
+}
+template <class T>
+Complex<T> operator/(const Complex<T>& a, std::int64_t b) {
+  const T divisor = T(b);
+  return Complex<T>(a.re / divisor, a.im / divisor);
+}
+template <class T>
+Complex<T> operator/(std::int64_t a, const Complex<T>& b) {
+  return Complex<T>(T(a), T{}) / b;
+}
+template <class T>
+Complex<T> operator+(const Complex<T>& a, double b) {
+  return Complex<T>(a.re + T(b), a.im);
+}
+template <class T>
+Complex<T> operator+(double a, const Complex<T>& b) {
+  return Complex<T>(T(a) + b.re, b.im);
+}
+template <class T>
+Complex<T> operator-(const Complex<T>& a, double b) {
+  return Complex<T>(a.re - T(b), a.im);
+}
+template <class T>
+Complex<T> operator-(double a, const Complex<T>& b) {
+  return Complex<T>(T(a) - b.re, -b.im);
+}
+template <class T>
+Complex<T> operator*(const Complex<T>& a, double b) {
+  return Complex<T>(a.re * T(b), a.im * T(b));
+}
+template <class T>
+Complex<T> operator*(double a, const Complex<T>& b) {
+  return b * a;
+}
+template <class T>
+Complex<T> operator/(const Complex<T>& a, double b) {
+  const T divisor = T(b);
+  return Complex<T>(a.re / divisor, a.im / divisor);
+}
+template <class T>
+Complex<T> operator/(double a, const Complex<T>& b) {
+  return Complex<T>(T(a), T{}) / b;
+}
+// A fix-component complex can meet a fix scalar. The literal already carries
+// the target shape (fromRaw), so the scalar operand has exactly type T. The
+// double overloads cover the default float component; this family is disabled
+// for it to avoid an ambiguous overload.
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator+(const Complex<T>& a, const T& b) {
+  return Complex<T>(a.re + b, a.im);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator+(const T& a, const Complex<T>& b) {
+  return Complex<T>(a + b.re, b.im);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator-(const Complex<T>& a, const T& b) {
+  return Complex<T>(a.re - b, a.im);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator-(const T& a, const Complex<T>& b) {
+  return Complex<T>(a - b.re, -b.im);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator*(const Complex<T>& a, const T& b) {
+  return Complex<T>(a.re * b, a.im * b);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator*(const T& a, const Complex<T>& b) {
+  return b * a;
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator/(const Complex<T>& a, const T& b) {
+  return Complex<T>(a.re / b, a.im / b);
+}
+template <class T, std::enable_if_t<!std::is_same_v<T, double>, int> = 0>
+Complex<T> operator/(const T& a, const Complex<T>& b) {
+  return Complex<T>(a, T{}) / b;
+}
+)COORD";
   out_ << "}  // namespace coord_rt\n\n";
   emitNativeBridgeDeclarations();
   out_ << "namespace coord_program {\n\n";
@@ -4905,10 +5136,46 @@ void CppEmitter::emitExpr(const Expr* expr) {
       out_ << text;
       return;
     }
+    case ExprKind::ImaginaryLit: {
+      const Type* type = expr->resolvedType;
+      const Type* component =
+          type != nullptr && type->kind == TypeKind::Complex ? type->pointee
+                                                            : nullptr;
+      if (component != nullptr && component->kind == TypeKind::Fix) {
+        const std::string fixName = cppTypeName(component);
+        out_ << "coord_rt::Complex<" << fixName << ">(" << fixName
+             << "::fromInteger(0), ";
+        if (expr->fixLiteral) {
+          out_ << fixName << "::";
+          if (expr->fixRawWide) {
+            out_ << "fromRawBits(" << formatCppHex64(expr->fixRawHigh) << ", "
+                 << formatCppHex64(expr->fixRawLow) << ")";
+          } else {
+            out_ << "fromRaw(" << expr->fixRaw << "LL)";
+          }
+        } else {
+          out_ << fixName << "::fromInteger(" << expr->intValue << ")";
+        }
+        out_ << ')';
+        return;
+      }
+      std::ostringstream stream;
+      const double value = expr->fractionText.empty()
+                               ? static_cast<double>(expr->intValue)
+                               : expr->fractionValue;
+      stream << std::setprecision(17) << value;
+      std::string text = stream.str();
+      if (text.find('.') == std::string::npos &&
+          text.find('e') == std::string::npos &&
+          text.find('E') == std::string::npos) {
+        text += ".0";
+      }
+      out_ << "coord_rt::Complex<double>(0.0, " << text << ')';
+      return;
+    }
     case ExprKind::CharLit:
       out_ << charLiteral(expr->charValue);
-      return;
-    case ExprKind::BoolLit:
+      return;    case ExprKind::BoolLit:
       out_ << (expr->boolValue ? "true" : "false");
       return;
     case ExprKind::NullLit:

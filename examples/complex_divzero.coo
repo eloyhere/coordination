@@ -1,0 +1,8 @@
+// Conjugate division checks c^2 + d^2 and aborts on a zero denominator.
+integer main() {
+    complex numerator = 1.0 + 2.0i;
+    complex denominator = 0i;
+    complex result = numerator / denominator;
+    print(result.real());
+    return 0;
+}

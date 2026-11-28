@@ -20,6 +20,7 @@ enum class TypeKind {
   Int,
   Fix,
   Float,
+  Complex,
   Record,
   Char,
   String,
@@ -132,6 +133,9 @@ struct Type {
     return kind == TypeKind::Int || kind == TypeKind::Fix ||
            kind == TypeKind::Float;
   }
+  /// `complex` is a non-generic builtin value type: `pointee` is its component
+  /// type (default `float`, or `fix` when the declaration carries @Power).
+  [[nodiscard]] bool isComplex() const { return kind == TypeKind::Complex; }
 };
 
 /// Properties of an enclosing variable at the point a lambda references it.
@@ -216,6 +220,17 @@ private:
   /// Canonical static-scale fix type for (raw width, radix, power); the
   /// default `fix` type is (64, 10, 0).
   Type* makeFixType(int length, int radix, int power);
+  /// Canonical non-generic `complex` type for a component type: `float`
+  /// (the default) or a canonical `fix` shape.
+  Type* makeComplexType(Type* component);
+  /// Encodes a decimal imaginary literal (`7i`, `7.5i`) into the target complex
+  /// component type and returns true when it was coerced.
+  bool coerceImaginaryLiteral(Expr* expr, Type* target, bool targetPowerExplicit,
+                              Span span);
+  /// Applies the target complex shape to a bare imaginary literal, mirroring
+  /// applyFixTargetContext for `fix`.
+  void applyComplexTargetContext(Expr* value, Type* target,
+                                 bool targetExplicit, Span span);
   /// Applies @Length/@Radix/@Power metadata from a type expression to its
   /// resolved base type, performing integer/float -> fix promotion.
   Type* resolveNumericType(TypeExpr* type, Type* base);
@@ -413,6 +428,7 @@ private:
   Type* intType_ = nullptr;
   Type* fixType_ = nullptr;
   Type* floatType_ = nullptr;
+  Type* complexType_ = nullptr;
   Type* recordType_ = nullptr;
   Type* charType_ = nullptr;
   Type* boolType_ = nullptr;
@@ -452,6 +468,9 @@ private:
   /// lets `*` and `/` compute at the target scale so 64x64 products can use a
   /// wide intermediate instead of the (possibly unscalable) natural power.
   Type* expectedFixTarget_ = nullptr;
+  /// Explicit complex target for a bare imaginary literal in the current
+  /// declaration/assignment/return initializer.
+  Type* expectedComplexTarget_ = nullptr;
   bool inDestructor_ = false;
   int loopDepth_ = 0;
   bool moduleUnsafe_ = false;

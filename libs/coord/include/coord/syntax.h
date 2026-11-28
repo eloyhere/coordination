@@ -16,6 +16,7 @@ namespace coord {
   X(DocComment, "doc comment")       \
   X(IntegerLiteral, "integer literal") \
   X(FractionLiteral, "fractional literal") \
+  X(ImaginaryLiteral, "imaginary literal") \
   X(CharacterLiteral, "character literal") \
   X(StringLiteral, "string literal") \
   X(KwModule, "'module'")            \

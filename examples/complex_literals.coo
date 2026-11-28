@@ -1,0 +1,20 @@
+// `complex` is a non-generic value type with two components. A decimal
+// literal with the `i` suffix is imaginary: `7i` is 0 + 7i and `2 + 7i` is an
+// ordinary binary `+` between integer and complex. The default component is
+// float; @Power makes both components fix.
+integer main() {
+    complex a = 7i;
+    complex b = 2 + 7i;
+    complex c = 2.5 + 7.5i;
+    complex d = 1i;
+
+    print(a.real());       // 0
+    print(a.imaginary());  // 7
+    print(b.real());       // 2
+    print(b.imaginary());  // 7
+    print(c.real());       // 2.5
+    print(c.imaginary());  // 7.5
+    print(d.real());       // 0
+    print(d.imaginary());  // 1
+    return 0;
+}

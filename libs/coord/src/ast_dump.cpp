@@ -121,6 +121,9 @@ void dumpExpr(const Expr* expr, std::ostream& out, int depth) {
     case ExprKind::FractionLit:
       out << "FractionLit " << expr->fractionValue << '\n';
       return;
+    case ExprKind::ImaginaryLit:
+      out << "ImaginaryLit " << expr->fractionText << '\n';
+      return;
     case ExprKind::CharLit:
       out << "CharLit U+" << std::hex
           << static_cast<std::uint32_t>(expr->charValue) << std::dec << '\n';
@@ -370,6 +373,8 @@ std::string describeExprKind(ExprKind kind) {
       return "IntLit";
     case ExprKind::FractionLit:
       return "FractionLit";
+    case ExprKind::ImaginaryLit:
+      return "ImaginaryLit";
     case ExprKind::CharLit:
       return "CharLit";
     case ExprKind::BoolLit:

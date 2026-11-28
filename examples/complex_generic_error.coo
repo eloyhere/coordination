@@ -1,0 +1,6 @@
+// `complex` is not generic: there is no `complex<T>` type argument form, and
+// therefore no bool component or nested complex component.
+integer main() {
+    complex<boolean> invalid;
+    return 0;
+}

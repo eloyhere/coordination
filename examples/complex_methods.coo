@@ -1,0 +1,34 @@
+// Complex methods: real(), imaginary(), conjugate(), absolute()/magnitude()
+// (distance to the origin), normalize() (z/|z|) and negative(). normalize()
+// aborts on the zero vector and division checks the denominator.
+integer main() {
+    complex value = 3.0 + 4.0i;
+
+    print(value.real());        // 3
+    print(value.imaginary());   // 4
+    print(value.absolute());    // 5
+    print(value.magnitude());   // 5
+
+    complex conjugated = value.conjugate();
+    print(conjugated.real());       // 3
+    print(conjugated.imaginary());  // -4
+
+    complex negated = value.negative();
+    print(negated.real());       // -3
+    print(negated.imaginary());  // -4
+
+    complex direction = value.normalize();
+    print(direction.real());        // 0.6
+    print(direction.imaginary());   // 0.8
+    print(direction.magnitude());   // 1
+
+    // `normalize` is also available on the fix-component form; both components
+    // keep the same @Power shape.
+    @Power(2) complex fixed = 3.0 + 4.0i;
+    print(fixed.absolute());     // 5
+    print(fixed.magnitude());    // 5
+    @Power(2) complex unit = fixed.normalize();
+    print(unit.real());          // 0.6
+    print(unit.imaginary());     // 0.8
+    return 0;
+}

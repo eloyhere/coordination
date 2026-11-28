@@ -1,0 +1,55 @@
+// @Power on a complex declaration promotes both components to the same fix
+// shape (default @Length(64) @Radix(10)). The annotation propagates from the
+// declaration/type position, including parameters and return types. Integer
+// and fractional imaginary literals are encoded into that shape, so
+// `2 + 7i` becomes a fix complex.
+@Power(2) complex identity(@Power(2) complex value) {
+    return value;
+}
+
+integer main() {
+    @Power(2) complex z = 2 + 7i;
+    @Power(2) complex w = 1.5 + 2.5i;
+    @Power(2) complex copied = identity(z);
+    print(copied.real());  // 2
+
+    print(z.real());        // 2
+    print(z.imaginary());   // 7
+    print(w.real());        // 1.5
+    print(w.imaginary());   // 2.5
+
+    @Power(2) complex sum = z + w;
+    print(sum.real());       // 3.5
+    print(sum.imaginary());  // 9.5
+
+    @Power(2) complex product = z * w;
+    print(product.real());       // -14.5
+    print(product.imaginary());  // 15.5
+
+    @Power(2) complex quotient = z / w;
+    print(quotient.real());       // 2.41
+    print(quotient.imaginary());  // 0.65
+
+    print(z.absolute());    // 7.28 (same shape fix, 0.5 ULP rounding)
+    print(z.magnitude());   // 7.28
+
+    @Power(2) complex negated = z.negative();
+    print(negated.real());  // -2
+
+    @Power(2) complex unit = z.normalize();
+    print(unit.real());       // 0.27
+    print(unit.imaginary());  // 0.96
+
+    @Power(2) fix realPart = z.real();
+    print(realPart);         // 2
+    print(z.real().toFloat());  // 2
+
+    @Power(2) complex imaginaryOnly = 7i;
+    print(imaginaryOnly.real());       // 0
+    print(imaginaryOnly.imaginary());  // 7
+
+    @Length(32) @Power(2) complex narrow = 1.25 + 2.5i;
+    print(narrow.real());       // 1.25
+    print(narrow.imaginary());  // 2.5
+    return 0;
+}

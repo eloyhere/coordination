@@ -1293,6 +1293,25 @@ bool Parser::looksLikeVarDecl() const {
       }
     }
   }
+  if (peek(1).kind == TokKind::LBracket) {
+    // `complex[2] values`: a named type followed by a fixed array suffix and a
+    // declarator name. `values[0] = ...` has no identifier after the bracket.
+    int depth = 0;
+    for (std::size_t i = 1; i < 64; ++i) {
+      const TokKind kind = peek(i).kind;
+      if (kind == TokKind::End) {
+        return false;
+      }
+      if (kind == TokKind::LBracket) {
+        ++depth;
+      } else if (kind == TokKind::RBracket) {
+        --depth;
+        if (depth == 0) {
+          return peek(i + 1).kind == TokKind::Identifier;
+        }
+      }
+    }
+  }
   return false;
 }
 
@@ -2268,6 +2287,14 @@ ExprPtr Parser::parsePrimary() {
   if (check(TokKind::FractionLiteral)) {
     const Token& token = advance();
     expr->kind = ExprKind::FractionLit;
+    expr->fractionValue = token.fractionValue;
+    expr->fractionText = token.fractionText;
+    return expr;
+  }
+  if (check(TokKind::ImaginaryLiteral)) {
+    const Token& token = advance();
+    expr->kind = ExprKind::ImaginaryLit;
+    expr->intValue = token.intValue;
     expr->fractionValue = token.fractionValue;
     expr->fractionText = token.fractionText;
     return expr;

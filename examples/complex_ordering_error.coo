@@ -1,0 +1,7 @@
+// Complex values have no ordering; only == and != are defined.
+integer main() {
+    complex a = 1.0 + 2.0i;
+    complex b = 3.0 - 4.0i;
+    print(a < b);
+    return 0;
+}

@@ -3830,6 +3830,94 @@ void testMirrorModule() {
 }
 
 
+void testComplexLexer() {
+  coord::SourceManager sources;
+  coord::DiagnosticEngine diagnostics;
+  const std::uint32_t fileId =
+      sources.addFile("complex.coo", "7i 7.5i 1i");
+  coord::Lexer lexer(sources, fileId, diagnostics);
+  const std::vector<coord::Token> tokens = lexer.lexAll();
+  CHECK(!diagnostics.hasErrors());
+  CHECK(tokens.size() == 4);
+  CHECK(tokens[0].kind == coord::TokKind::ImaginaryLiteral);
+  CHECK(tokens[0].intValue == 7);
+  CHECK(tokens[1].kind == coord::TokKind::ImaginaryLiteral);
+  CHECK(tokens[1].fractionText == "7.5");
+  CHECK(tokens[2].kind == coord::TokKind::ImaginaryLiteral);
+  CHECK(tokens[2].intValue == 1);
+  CHECK(tokens[3].kind == coord::TokKind::End);
+
+  // Only the bare decimal suffix `i` is imaginary; other suffixes stay errors.
+  Harness suffix("integer main() { integer x = 7if; return 0; }");
+  CHECK(suffix.diagnostics.hasErrors());
+}
+
+void testComplexTypes() {
+  Harness harness(R"(
+integer main() {
+  complex a = 7i;
+  complex b = 2 + 7i;
+  @Power(2) complex fixed = 1.5 + 2.5i;
+  @Length(32) @Power(2) complex narrow = 1.25 + 2.5i;
+  complex sum = a + b;
+  complex product = a * b;
+  complex quotient = a / b;
+  complex negated = -a;
+  complex conjugated = a.conjugate();
+  print(a.absolute());
+  print(a.magnitude());
+  print(a.normalize().real());
+  return 0;
+}
+)");
+  CHECK(!harness.diagnostics.hasErrors());
+  std::ostringstream output;
+  coord::CppEmitter emitter(*harness.module, {}, output);
+  emitter.emit();
+  const std::string generated = output.str();
+  CHECK(generated.find("coord_rt::Complex<double> a") != std::string::npos);
+  CHECK(generated.find("coord_rt::Complex<coord_rt::Fix<2, 10, 64>> fixed") !=
+        std::string::npos);
+  CHECK(generated.find("coord_rt::Complex<coord_rt::Fix<2, 10, 32>> narrow") !=
+        std::string::npos);
+  CHECK(generated.find(
+            "coord_rt::Complex<double>(0.0, 7.0)") != std::string::npos);
+  CHECK(generated.find("struct Complex {") != std::string::npos);
+
+  Harness generic(R"(
+integer main() {
+  complex<boolean> invalid;
+  return 0;
+}
+)");
+  CHECK(generic.countCode("E2003") > 0);
+  Harness nested(R"(
+integer main() {
+  complex<complex> invalid;
+  return 0;
+}
+)");
+  CHECK(nested.countCode("E2003") > 0);
+  Harness ordering(R"(
+integer main() {
+  complex a = 1.0 + 2.0i;
+  complex b = 3.0 - 4.0i;
+  print(a < b);
+  return 0;
+}
+)");
+  CHECK(ordering.countCode("E2005") > 0);
+  Harness mixed(R"(
+integer main() {
+  @Power(2) complex value = 2 + 7i;
+  float factor = 1.5;
+  complex mixed = value + factor;
+  return 0;
+}
+)");
+  CHECK(mixed.countCode("E2005") > 0);
+}
+
 }  // namespace
 
 int main() {
@@ -3865,6 +3953,8 @@ int main() {
   testSignednessAnnotations();
   testLengthAnnotations();
   testFixTypes();
+  testComplexLexer();
+  testComplexTypes();
   testFixedArrays();
   testExpectCodegen();
   testAnnotationRegistry();

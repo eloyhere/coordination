@@ -1,0 +1,7 @@
+// normalize() is undefined for the zero vector and aborts with a check.
+integer main() {
+    complex zero = 0i;
+    complex direction = zero.normalize();
+    print(direction.real());
+    return 0;
+}

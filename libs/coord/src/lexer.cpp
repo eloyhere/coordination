@@ -358,17 +358,28 @@ Token Lexer::lexNumber() {
     }
   }
 
-  if (isIdentStart(peek())) {
+  // Decimal imaginary literals: `7i`, `7.5i`. The trailing `i` must not be
+  // followed by another identifier character so `7if` stays a suffix error.
+  // Hexadecimal/binary `i` suffixes are rejected on purpose: only decimal
+  // imaginary literals are supported.
+  bool isImaginary = false;
+  if (base == 10 && peek() == 'i' && !isIdentContinue(peek(1))) {
+    isImaginary = true;
+    ++pos_;
+  } else if (isIdentStart(peek())) {
     const std::uint32_t suffixBegin = static_cast<std::uint32_t>(pos_);
     while (isIdentContinue(peek())) {
       ++pos_;
     }
     errorAt(suffixBegin, static_cast<std::uint32_t>(pos_),
-            "numeric literal suffixes are not supported yet");
+            "numeric literal suffixes are not supported (only the decimal "
+            "imaginary suffix 'i' is implemented)");
   }
 
-  Token token = makeToken(isFraction ? TokKind::FractionLiteral
-                                    : TokKind::IntegerLiteral,
+  Token token = makeToken(isImaginary
+                              ? TokKind::ImaginaryLiteral
+                              : (isFraction ? TokKind::FractionLiteral
+                                            : TokKind::IntegerLiteral),
                           begin);
 
   if (isFraction) {

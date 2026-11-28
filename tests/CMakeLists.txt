@@ -1790,3 +1790,96 @@ add_test(NAME coord_e2e_lambda_readonly
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lambda_readonly
     -DEXPECT_SUBSTRING=E2088
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+# --- Complex numbers -------------------------------------------------------
+# A non-generic `complex` value with two components: float by default and the
+# same fix shape on both components when the declaration carries @Power.
+add_test(NAME coord_e2e_complex_literals
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_literals.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_literals
+    -DEXPECTED=0|7|2|7|2.5|7.5|0|1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_complex_arithmetic
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_arithmetic.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_arithmetic
+    -DEXPECTED=4|-2|-2|6|11|2|-0.2|0.4|3|2|3|2|2|4|0.5|1|0.4|-0.8|true|true|-1|-2|4|-2
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_complex_methods
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_methods.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_methods
+    -DEXPECTED=3|4|5|5|3|-4|-3|-4|0.6|0.8|1|5|5|0.6|0.8
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_complex_fix
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_fix.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_fix
+    -DEXPECTED=2|2|7|1.5|2.5|3.5|9.5|-14.5|15.5|2.41|0.65|7.28|7.28|-2|0.27|0.96|2|2|0|7|1.25|2.5
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+# `complex` has no type arguments, so a bool component and a nested complex
+# component are both rejected by the same non-generic rule.
+add_test(NAME coord_e2e_complex_generic_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_generic_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_generic_error
+    -DEXPECT_SUBSTRING=E2003
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_complex_nested_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_nested_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_nested_error
+    -DEXPECT_SUBSTRING=E2003
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_complex_ordering_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_ordering_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_ordering_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_complex_mixed_float_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_mixed_float_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_mixed_float_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_complex_bitwise_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_bitwise_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_bitwise_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_complex_divzero
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_divzero.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_divzero
+    -DEXPECT_STDERR=complex division by zero
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_complex_normalize_zero
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/complex_normalize_zero.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_normalize_zero
+    -DEXPECT_STDERR=complex normalize of zero vector
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
