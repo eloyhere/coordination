@@ -347,7 +347,7 @@ class Service {
 - Annotation declarations may take parameters and implement `AnnotationProcessor`; a single `override void process(Description target)` runs at compile time and receives the target `description`.
 - Read-only, append-only (full rules in §4.7): application never overwrites/replaces/modifies earlier annotations and never modifies the target's structure; a processor may only emit new standalone declarations. By default the same annotation type appears once per target; `@Repeatable` permits repetition.
 - Annotations exist only at compile time by default and cannot be runtime field/parameter types (`E2009`); only `@Retention` materializes a runtime read-only metadata table and generation logic. Processors may call the single directive primitive `line(file, line)` to set the generated C++ `#line` mapping.
-- Built-in annotation names (recognized by the compiler; users cannot redefine them): `@Result`, `@Expect`, `@Invocation`, `@Proxy`, `@Get`, `@Set`, `@Destructure`, `@Construct`, `@Constructure`, `@Has`, `@Delete`, `@Keys`, `@Describe`, `@Call`, `@Copy`, `@Native`, `@Unique`, `@Share`, `@Weak`, `@Optional`, `@Signed`, `@Unsigned`, `@Length`, `@Radix`, `@Power`, `@Lock`, `@ReadOnly`, `@Unsafe`, `@Safe`, `@Test`, `@Bench`. `@Wrap` is deferred and no longer declared; `@Processor` has been removed. `@FunctionalInterface` has been removed; migrate callable interfaces to `operator()` (🚧 Lambda module) and pass lambdas as function values.
+- Built-in annotation names (recognized by the compiler; users cannot redefine them): `@Result`, `@Expect`, `@Invocation`, `@Proxy`, `@Get`, `@Set`, `@Destructure`, `@Construct`, `@Constructure`, `@Has`, `@Delete`, `@Keys`, `@Describe`, `@Call`, `@Copy`, `@Native`, `@Unique`, `@Share`, `@Weak`, `@Optional`, `@Signed`, `@Unsigned`, `@Length`, `@Radix`, `@Power`, `@Lock`, `@Transaction`, `@ReadOnly`, `@Unsafe`, `@Safe`, `@Test`, `@Bench`. `@Wrap` is deferred and no longer declared; `@Processor` has been removed. `@FunctionalInterface` has been removed; callable interfaces use `operator()` and lambdas are function values. Unbound instance method references and function-pointer thunks remain 🚧.
 - **Target correction**: `@Optional`, `@Unique`, `@Share`, `@Weak`, `@Signed`, `@Unsigned`, `@Length`, `@Radix` and `@Power` are `@Target(type)` annotations; they attach to type expressions at local/field/parameter/return positions, not to the declaration itself. `@Constructure` is `@Target(constructor)`. `@Native` applies to classes and free functions; members of an `@Native` class are implicitly native and must not carry `@Native` (explicit `@Native` on a method reports `E2113`). All other annotations keep their declaration targets.
 - **Layering**: only six meta-annotations are built into C++; all other annotations are ordinary Coo declarations in `lib/standard/annotations.coo`, organised by section (Meta / Processor interfaces / Proxy traps / Value protocols / Ownership-representation / Scope-capability / Native / Tooling). The compiler retains only name-keyed semantic hooks (e.g. `@Result` return wrapping, `@Unsigned` storage mapping) and does not maintain a second built-in table. `Descriptor`/`Reflection` are ordinary classes in that file; `Description`/`Reflector<T>` are compiler-special.
 - `@Native(file: string, abi: "c" | "c++" = "c", symbol: string = declaration name)`: annotates a body-less function or body-less class; it declares only the header and ABI. `symbol` is function-only; a native class requires `abi: "c++"` and cannot carry `symbol`. Compiler, target, flags and link inputs come from the project manifest `[build]`/`[toolchain.<target>]`/`[native]` tables; `coorc` generates and compiles an `extern "C"` bridge with the configured `cxx` and links the declared native objects/libraries (see §7.4). The old `@Native("symbol")` form is rejected with `E2114`. No runtime FFI/dlopen; the declaration introduces no Scope and does not participate in runtime reflection.
@@ -573,6 +573,12 @@ void add(integer amount) {
     }
 }
 ```
+
+##### `@Transaction`
+
+`TransactionProtocol` is a standard interface with `begin()`, `commit()` and `rollback()`. A statement block may be annotated as `@Transaction(tx) { ... }`; `tx` must be a mutable named lvalue whose class or interface nominally implements `TransactionProtocol`. The annotation is currently block-only (`@Target(block)`).
+
+Lowering uses a scope guard: `begin()` runs on entry; a natural fall-through to the end of the block calls `commit()`; any early exit, including `return`, `break`/`continue`, and automatic `@Result`/`@Expect` error bubbling, calls `rollback()`. There is no `try`/`catch` and no runtime string lookup. Nested `@Transaction`, `const`/`const&` transactions, `@Unique`/`@Share`/`@Weak` transactions, and combining `@Transaction` with `@Retention` on the same block are rejected (`E2121`/`E2122`); a non-protocol type reports `E2120`. Early `return` is intentionally rollback, not commit: only falling off the block end is a normal commit.
 
 #### 4.3.7 ScopedThread
 
@@ -1280,19 +1286,19 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **252 tests** (1 unit test plus 251 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **257 tests** (1 unit test plus 256 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 252 | 252 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 252 | 252 | full suite, `ctest -j 8` |
-| macOS | 252 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 257 | 257 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 257 | 257 | full suite, `ctest -j 8` |
+| macOS | 257 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
 ## 7 Standard Library Design
 
-> This section is the standard-library **design target**, not a complete implementation inventory. The current compiler bootstrap loads only `lib/standard/annotations.coo` and `lib/standard/utility.coo` (`libs/coord/src/driver.cpp:825-853`); the other modules below are design drafts and are not importable yet. Where this section conflicts with the implementation, the implementation wins and this section is corrected.
+> This section is the standard-library **design target**, not a complete implementation inventory. The current compiler bootstrap loads only `lib/standard/annotations.coo`, `lib/standard/lambda.coo` and `lib/standard/utility.coo` (`libs/coord/src/driver.cpp:825-853`); the other modules below are design drafts and are not importable yet. Where this section conflicts with the implementation, the implementation wins and this section is corrected.
 
 ### 7.1 Goals and Constraints
 
@@ -1331,7 +1337,7 @@ import collection as c;     // qualified: c.Array<T>
 import string;              // string extensions and StringBuilder
 ```
 
-This map is the design target. Only `lib/standard/annotations.coo` and `lib/standard/utility.coo` are currently loaded; `import collection;`, `import file;` and similar imports are not available until those modules exist and are added to the bootstrap. A module may span files internally, but `import collection;` is intended to see the module's exported set.
+This map is the design target. Only `lib/standard/annotations.coo`, `lib/standard/lambda.coo` and `lib/standard/utility.coo` are currently loaded; `import collection;`, `import file;` and similar imports are not available until those modules exist and are added to the bootstrap. A module may span files internally, but `import collection;` is intended to see the module's exported set.
 
 ### 7.3 Prelude and Naming
 
@@ -1655,7 +1661,7 @@ interface Error {
 
 ### 7.16 Implementation and Release
 
-- Current sources: `lib/standard/annotations.coo` and `lib/standard/utility.coo`, loaded by the bootstrap. `lib/standard/documentation.coo` exists but is not loaded.
+- Current sources: `lib/standard/annotations.coo`, `lib/standard/lambda.coo` and `lib/standard/utility.coo`, loaded by the bootstrap. `lib/standard/documentation.coo` exists but is not loaded.
 - The `lib/utility/`, `lib/memory/`, `lib/collection/`, `lib/string/`, `lib/io/`, `lib/file/`, `lib/atomic/`, `lib/thread/`, `lib/reflection/`, `lib/time/`, `lib/mathematics/`, `lib/random/` and `lib/test/` layout is the design target, not a current source tree.
 - The design assumes public layers are pure Coo; platform-specific pieces declare `@Native` in `lib/*/internal/*.coo` once those modules exist.
 - `.coox` caching, library tests in `lib/*/tests/*.coo`, versioned public API digests and precompiled release artifacts are design targets; the current bootstrap only loads the two sources above.
@@ -2089,6 +2095,9 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2117` | command-line `--target`/`--cxx`/`--sysroot` contradicts the project manifest |
 | `E2118` | `[native]` include directory/object/library or a header declared by `@Native` does not exist |
 | `E2119` | native class value copied/assigned (opaque handle classes are move-only) |
+| `E2120` | `@Transaction(tx)` where `tx`'s class/interface does not nominally implement `TransactionProtocol` |
+| `E2121` | Nested `@Transaction`, or a transaction block combined with `@Retention` |
+| `E2122` | Invalid transaction receiver: non-named/const/const-ref/`@Unique`/`@Share`/`@Weak` or invalid arity |
 | `E2058` | `AnnotationProcessor.process` does not return void |
 | `E2059` | `AnnotationProcessor.process` does not take a single `Description` |
 | `E2060` | AnnotationProcessor contract: missing/duplicate `process`, missing `override`, a non-annotation implementer, or a class/interface/enumerate implementing `AnnotationProcessor` |
@@ -2164,7 +2173,7 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | `fix` + `@Power`/`@Radix`/`@Length` | ✅ | Static 8/16/32/64/128-bit raw literals, print, comparisons, same-shape copies and target-annotation conversions, `+ - * / %`, unary `-`, `++/--`, bitwise/shift, length-result widening and overflow checks; `@Length(128)` literals/arithmetic with portable 128/256-bit intermediates are implemented, while a static `@Power` scale beyond a signed 64-bit raw (`E2102`) and implicit cross-radix copies without an annotated target (`E2109`) remain rejected |
 | `Result` / `Expect` | ✅ | Type-argument validation, distinct type, consumption checks |
 | Annotation processors, `line`, proxy, five reflection layers | ✅/🚧 | `AnnotationProcessor.process` + `line`, proxy class/annotation/runtime, `@Invocation`, `Reflector` work; full descriptor/runtime reflection continues |
-| `.coox`, multi-module linking, standard library | 🚧 | Relative imports, project dirs, `.coox`, outline/hint and containers work; only `annotations.coo` and `utility.coo` are loaded by the bootstrap, while the rest of the standard-library design is not importable yet |
+| `.coox`, multi-module linking, standard library | 🚧 | Relative imports, project dirs, `.coox`, outline/hint and containers work; only `annotations.coo`, `lambda.coo` and `utility.coo` are loaded by the bootstrap, while the rest of the standard-library design is not importable yet |
 | Package manager and mirror manager | ✅ | Manifests, backtracking, lockfile, vendor, file/HTTP registries, SHA-256, `[trust]` checksum/HTTPS policy, offline, mirror failover, pack/publish |
 | Cross-platform toolchain (Windows/macOS/Linux/FreeBSD) | ✅ | Host discovery, argv spawn, UTF-8 paths, CMake presets; Linux/macOS verified with g++ |
 | Cross-platform generated programs (wmain/UTF-8 console/platform builtins) | ✅ | `coord_e2e_platform` covers OS/path/file/env builtins |
@@ -2185,6 +2194,7 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | Cross-compilation `--target`/`--sysroot` | 🚧 | Native projects are target/toolchain driven (`[build].target` + `[toolchain.<target>]`), a foreign target emits main + bridge compile-only (`coord_e2e_native_cross`); linking a foreign target needs an installed cross toolchain, and MSVC cannot cross-compile |
 | workspace / features / signatures / git dependencies | ⏳ | Workspace `members` parsed only |
 | Thread model | 🚧 | Built-in move-only `Thread` from `() -> void` with `join()`/`detach()`/`joinable()`/`hardwareConcurrency()` and cross-thread capture checks (`E2090`); built-in non-copyable `Mutex` with manual `lock()`/`unlock()`/`tryLock()` (`E2091`, `coord_e2e_mutex`), RAII `ScopedLock` (`E2092`), `ScopedThread`/`std::jthread` auto-join (`coord_e2e_scoped_thread`), seq_cst `Atomic` with `load`/`store`/`fetchAdd`/`fetchSub`/`exchange`/`compareExchange` (`coord_e2e_atomic`, `coord_e2e_atomic_ops`), and `@Lock(Exclusive, mutex, [captures])` block annotations with value/mutable/const captures, `@ReadOnly` method effects and write-set checks (`E2094`, `coord_e2e_lock_capture`), explicit `@Copy(Deep|Shallow)` with generated deep copies for `@Unique` trees (`E2095`, `coord_e2e_copy_deep`); data-race safety, atomics of other types, condition variables, scoped threads and non-local positions ⏳ |
+| `@Transaction` block protocol | ✅/🚧 | `TransactionProtocol.begin/commit/rollback`; block-only `@Transaction(tx)` guard commits on normal fall-through and rolls back on any early exit, including `@Result`/`@Expect` bubbling (`E2120`–`E2122`); function/method/class scopes, `@Lock` composition and a reusable standard protocol implementation remain ⏳ |
 | lambda / function values / `if` expressions | 🚧 | Target model: lambdas are function values typed `(A) -> R`; callable interfaces use `operator()` and are not annotation-marked. Parser subset currently accepts function-type targets, expression/block bodies, capture lists/validation (`E2087`/`E2088`), by-reference escape checks (`E2039`), assignment/arguments/returns, static/bound method references and calls through function-typed fields; callable-interface `operator()` lowering, unbound instance references and function-pointer thunks are not complete. `if` expressions with expression branches work (`coord_e2e_if_expression`; block branches ⏳). `match` supports constants/or/ranges/bindings/guards with enum/boolean/scalar exhaustiveness (`coord_e2e_match_patterns`); type patterns and class destructuring ⏳ |
 | Safe/Unsafe | 🚧 | `@Safe`/`@Unsafe` scopes with downward propagation and block override (`E2096`); v0 enforces raw-pointer dereference and FFI/`@Native` calls, pointer arithmetic/unsafe casts documented but not yet fully enforced |
 | `@Native` / FFI bridge | ✅/🚧 | `@Native(file:, abi:, symbol:)` declares only header/ABI; `[build].target`, `[toolchain.<target>].cc/cxx` (+ `sysroot`/`cflags`/`cxxflags`/`ldflags`) and `[native].include/objects/libraries` drive the build. Generated `extern "C"` bridge: C function wrappers, `string` as `const char*`, and C++ classes through a move-only opaque handle (`new (std::nothrow)`/`delete`, ctor/dtor/method wrappers, no `try`/`catch`). Fail closed with `E2112`–`E2119`; legacy `@Native("symbol")` is `E2114`. Tests: `coord_e2e_native_config`, `coord_e2e_native_annotations`, `coord_e2e_native_c_functions`, `coord_e2e_native_cpp_class`, `coord_e2e_native_cross`, `coord_e2e_native_unsafe`. Leftovers: per-object target verification, Result-proxy error mapping, callbacks, cross-toolchain linking verification, single-file native use |
@@ -2199,9 +2209,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 252-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 257-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **252 tests** and passes **252/252** on both; macOS registers the same 252 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **257 tests** and passes **257/257** on both; macOS registers the same 257 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 

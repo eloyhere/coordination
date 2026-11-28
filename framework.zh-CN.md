@@ -348,7 +348,7 @@ class Service {
 - 注解声明可带参数并实现 `AnnotationProcessor`；唯一的 `override void process(Description target)` 在编译期执行，接收目标的 `description`。
 - 只读、只增（完整规则见 §4.7）：应用不会覆盖/替换/修改先前注解，不能修改目标结构，处理器只能生成新的独立声明；默认同一目标上同类型注解只能出现一次，`@Repeatable` 才可重复。
 - 注解默认只存在于编译期，不能作为运行期字段/参数类型（`E2009`）；被 `@Retention` 标注的注解才物化为运行期只读元数据表与生成逻辑。处理器可调用唯一指令原语 `line(file, line)` 设置生成代码的 `#line` 映射。
-- 内建注解名（编译器识别，用户不能重定义同名内建）：`@Result`、`@Expect`、`@Invocation`、`@Proxy`、`@Get`、`@Set`、`@Destructure`、`@Construct`、`@Constructure`、`@Has`、`@Delete`、`@Keys`、`@Describe`、`@Call`、`@Copy`、`@Native`、`@Unique`、`@Share`、`@Weak`、`@Optional`、`@Signed`、`@Unsigned`、`@Length`、`@Radix`、`@Power`、`@Lock`、`@ReadOnly`、`@Unsafe`、`@Safe`、`@Test`、`@Bench`。`@Wrap` 已移出声明并标为 deferred；`@Processor` 已删除。`@FunctionalInterface` 已移除；callable interface 迁移到 `operator()`（🚧 Lambda 模块），lambda 以函数值传递。
+- 内建注解名（编译器识别，用户不能重定义同名内建）：`@Result`、`@Expect`、`@Invocation`、`@Proxy`、`@Get`、`@Set`、`@Destructure`、`@Construct`、`@Constructure`、`@Has`、`@Delete`、`@Keys`、`@Describe`、`@Call`、`@Copy`、`@Native`、`@Unique`、`@Share`、`@Weak`、`@Optional`、`@Signed`、`@Unsigned`、`@Length`、`@Radix`、`@Power`、`@Lock`、`@Transaction`、`@ReadOnly`、`@Unsafe`、`@Safe`、`@Test`、`@Bench`。`@Wrap` 已移出声明并标为 deferred；`@Processor` 已删除。`@FunctionalInterface` 已移除；callable interface 使用 `operator()`，lambda 以函数值传递；未绑定实例方法引用与函数指针 thunk 仍为 🚧。
 - **目标修正**：`@Optional`、`@Unique`、`@Share`、`@Weak`、`@Signed`、`@Unsigned`、`@Length`、`@Radix`、`@Power` 是 `@Target(type)` 注解，附着在局部变量/字段/参数/返回值位置的类型表达式上，而不是声明本身；`@Constructure` 是 `@Target(constructor)`。`@Native` 作用于 class 与自由 function；`@Native` class 的成员隐式为 native，不能再写 `@Native`（显式标在 method 上报 `E2113`）。其它注解保持原有的声明目标。
 - **分层原则**：元注解只有 6 个，只在 C++ 端实现；其余注解全部是标准库里的普通 Coo 声明（`lib/standard/annotations.coo`），按节组织（Meta / Processor interfaces / Proxy traps / Value protocols / Ownership-representation / Scope-capability / Native / Tooling）。编译器只保留按名字识别的语义 hook（如 `@Result` 的返回包装、`@Unsigned` 的存储映射），不维护第二套内建注解表。`Descriptor`/`Reflection` 是该文件中的普通类，`Description`/`Reflector<T>` 由编译器特殊处理。
 - `@Native(file: string, abi: "c" | "c++" = "c", symbol: string = 声明名)`：标注无 body 的 function 或无 body 的 class，只声明头文件与 ABI。`symbol` 只用于 function；native class 必须 `abi: "c++"` 且不能带 `symbol`。编译器、target、flags 与链接输入来自项目清单 `[build]`/`[toolchain.<target>]`/`[native]`；`coorc` 用配置的 `cxx` 生成并编译 `extern "C"` bridge，再链接声明的 native objects/libs（见 §7.4）。旧的 `@Native("symbol")` 形式报 `E2114`。没有运行期 FFI/dlopen；声明不引入 Scope，也不参与运行期反射。
@@ -576,6 +576,12 @@ void add(integer amount) {
     }
 }
 ```
+
+##### `@Transaction`
+
+`TransactionProtocol` 是标准接口，包含 `begin()`、`commit()`、`rollback()`。语句块可写 `@Transaction(tx) { ... }`；`tx` 必须是可变具名左值，其 class/interface 名义实现 `TransactionProtocol`。当前只允许语句块（`@Target(block)`）。
+
+降为作用域 guard：进入调用 `begin()`；自然走到块尾调用 `commit()`；任何提前退出（`return`、`break`/`continue`、`@Result`/`@Expect` 自动冒泡）调用 `rollback()`。不使用 `try`/`catch`，不做运行期字符串查找。嵌套 `@Transaction`、`const`/`const&` transaction、`@Unique`/`@Share`/`@Weak` transaction、同一块叠加 `@Retention` 均报 `E2121`/`E2122`；非协议类型报 `E2120`。提前 `return` 刻意按回滚处理，只有自然落到块尾才算 commit。
 
 #### 4.3.7 ScopedThread
 
@@ -1281,19 +1287,19 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **252 项**（1 个单元测试 + 251 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **257 项**（1 个单元测试 + 256 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 252 | 252 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 252 | 252 | 全量，`ctest -j 8` |
-| macOS | 预期 252 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 257 | 257 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 257 | 257 | 全量，`ctest -j 8` |
+| macOS | 预期 257 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
 ## 7 标准库设计
 
-> 本节是标准库的**设计目标**，不是完整实现清单。当前编译器 bootstrap 只加载 `lib/standard/annotations.coo` 与 `lib/standard/utility.coo`（`libs/coord/src/driver.cpp:825-853`）；下面的其它模块都是设计稿，尚不可 import。设计与实现冲突时以实现为准，并回写本节。
+> 本节是标准库的**设计目标**，不是完整实现清单。当前编译器 bootstrap 只加载 `lib/standard/annotations.coo`、`lib/standard/lambda.coo` 与 `lib/standard/utility.coo`（`libs/coord/src/driver.cpp:825-853`）；下面的其它模块都是设计稿，尚不可 import。设计与实现冲突时以实现为准，并回写本节。
 
 ### 7.1 目标与约束
 
@@ -1332,7 +1338,7 @@ import collection as c;     // 限定名：c.Array<T>
 import string;              // string 扩展与 StringBuilder
 ```
 
-这张表是设计目标。当前只加载 `lib/standard/annotations.coo` 与 `lib/standard/utility.coo`；`import collection;`、`import file;` 等模块尚不存在，需等实现并加入 bootstrap。模块内部可以拆文件，但 `import collection;` 的语义是看到该模块的公开导出集合。
+这张表是设计目标。当前只加载 `lib/standard/annotations.coo`、`lib/standard/lambda.coo` 与 `lib/standard/utility.coo`；`import collection;`、`import file;` 等模块尚不存在，需等实现并加入 bootstrap。模块内部可以拆文件，但 `import collection;` 的语义是看到该模块的公开导出集合。
 
 ### 7.3 Prelude 与命名
 
@@ -1617,7 +1623,7 @@ interface Error {
 
 ### 7.16 实现与发布
 
-- 当前源码：`lib/standard/annotations.coo` 与 `lib/standard/utility.coo`，由 bootstrap 加载；`lib/standard/documentation.coo` 存在但未加载。
+- 当前源码：`lib/standard/annotations.coo`、`lib/standard/lambda.coo` 与 `lib/standard/utility.coo`，由 bootstrap 加载；`lib/standard/documentation.coo` 存在但未加载。
 - `lib/utility/`、`lib/memory/`、`lib/collection/`、`lib/string/`、`lib/io/`、`lib/file/`、`lib/atomic/`、`lib/thread/`、`lib/reflection/`、`lib/time/`、`lib/mathematics/`、`lib/random/`、`lib/test/` 是设计目标目录，不是当前源码树。
 - 设计上公开层纯 Coo；平台相关部分在模块存在后于 `lib/*/internal/*.coo` 中用 `@Native` 声明。
 - `.coox` 缓存、`lib/*/tests/*.coo`、带版本的标准库 API 摘要与预编译发布物都是设计目标；当前 bootstrap 只加载上述两个文件。
@@ -2050,6 +2056,9 @@ coorc config list|get|set
 | `E2117` | 命令行 `--target`/`--cxx`/`--sysroot` 与项目清单冲突 |
 | `E2118` | `[native]` include 目录/object/library 或 `@Native` 声明的头文件不存在 |
 | `E2119` | 拷贝/赋值 native class 值（不透明句柄 class 是 move-only） |
+| `E2120` | `@Transaction(tx)` 的 class/interface 未名义实现 `TransactionProtocol` |
+| `E2121` | 嵌套 `@Transaction`，或 transaction 块叠加 `@Retention` |
+| `E2122` | transaction 接收者非法：非具名/const/const&/`@Unique`/`@Share`/`@Weak` 或参数个数错误 |
 | `E2058` | `AnnotationProcessor.process` 返回类型不是 void |
 | `E2059` | `AnnotationProcessor.process` 参数不是单个 `Description` |
 | `E2060` | AnnotationProcessor 契约错误：缺少/重复 `process`、缺少 `override`、非 annotation 实现者，或 class/interface/enumerate 实现 `AnnotationProcessor` |
@@ -2125,7 +2134,7 @@ coorc config list|get|set
 | `fix` + `@Power`/`@Radix`/`@Length` | ✅ | 静态 8/16/32/64/128 位 raw 的字面量、打印、比较、同形状复制与目标注解转换、`+ - * / %`、一元 `-`、`++/--`、位运算/移位、长度结果加宽与溢出检查；`@Length(128)` 的字面量/算术与可移植 128/256 位中间值已实现；静态 `@Power` scale 超出有符号 64 位 raw（`E2102`）与未注解目标的跨 radix 复制（`E2109`）仍拒绝 |
 | `Result` / `Expect` | ✅ | 类型实参校验、独立类型、消费检查 |
 | 注解处理器、`line`、proxy、反射五层 | ✅/🚧 | `AnnotationProcessor.process` + `line`、proxy class/annotation/runtime、`@Invocation`、`Reflector` 已可用；完整 descriptor API/运行期反射仍推进 |
-| `.coox`、多模块链接、标准库 | 🚧 | 相对 import、工程目录、`.coox`、outline/hint 与容器可用；bootstrap 只加载 `annotations.coo` 与 `utility.coo`，标准库其余设计尚不可 import |
+| `.coox`、多模块链接、标准库 | 🚧 | 相对 import、工程目录、`.coox`、outline/hint 与容器可用；bootstrap 只加载 `annotations.coo`、`lambda.coo` 与 `utility.coo`，标准库其余设计尚不可 import |
 | 包管理器与镜像管理器 | ✅ | 清单、回溯解析、锁、vendor、file/HTTP 注册表、SHA-256、`[trust]` 校验和/HTTPS 策略、离线、镜像故障转移、pack/publish |
 | 跨平台工具链（Windows/macOS/Linux/FreeBSD） | ✅ | 宿主探测、argv spawn、UTF-8 路径、CMake preset；Linux/macOS 已用 g++ 验证 |
 | 生成程序的跨平台契约（wmain/UTF-8 控制台/平台内建） | ✅ | `coord_e2e_platform` 覆盖 OS/路径/文件/环境内建 |
@@ -2146,6 +2155,7 @@ coorc config list|get|set
 | 交叉编译 `--target`/`--sysroot` | 🚧 | native 项目按 target/工具链配置构建；外部 target 可用 `--emit-cpp` compile-only（`coord_e2e_native_cross`）；链接外部 target 需要已安装的交叉工具链，MSVC 不能交叉编译 |
 | workspace / feature / 签名 / git 依赖 | ⏳ | workspace `members` 只解析 |
 | Thread 模型 | 🚧 | 内建 move-only `Thread`，由 `() -> void` 构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`，跨线程捕获检查 `E2090`；内建不可拷贝 `Mutex`，手动 `lock()`/`unlock()`/`tryLock()`（`E2091`、`coord_e2e_mutex`）、RAII `ScopedLock`（`E2092`）、`ScopedThread`/`std::jthread` 自动 join（`coord_e2e_scoped_thread`）、seq_cst `Atomic` 的 `load`/`store`/`fetchAdd`/`fetchSub`/`exchange`/`compareExchange`（`coord_e2e_atomic`、`coord_e2e_atomic_ops`）与 `@Lock(Exclusive, mutex, [captures])` 块注解（值/可变/只读捕获、`@ReadOnly` 方法效果与写集检查，`E2094`、`coord_e2e_lock_capture`）、显式 `@Copy(Deep|Shallow)` 与 `@Unique` 链深拷贝（`E2095`、`coord_e2e_copy_deep`）；数据竞争安全、其它类型 atomic、condition variable、scoped thread 与非局部位置 ⏳ |
+| `@Transaction` 块协议 | ✅/🚧 | `TransactionProtocol.begin/commit/rollback`；块级 `@Transaction(tx)` guard 自然落到块尾 commit，任何提前退出（含 `@Result`/`@Expect` 冒泡）rollback（`E2120`–`E2122`）；function/method/class 作用域、与 `@Lock` 组合、标准协议实现仍为 ⏳ |
 | lambda / 函数值 / `if` 表达式 | 🚧 | 目标模型：lambda 是函数值，类型为 `(A) -> R`；callable interface 使用 `operator()`，不做注解标记。解析器当前支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定方法引用与函数类型字段调用；callable interface `operator()` lowering、未绑定实例引用、函数指针 thunk 尚未完成。`if` 表达式（表达式分支）已可用（`coord_e2e_if_expression`；块分支 ⏳）。`match` 支持常量/`|`/范围/绑定/guard 与枚举、布尔、标量穷尽性（`coord_e2e_match_patterns`）；类型模式与类解构 ⏳ |
 | Safe/Unsafe | 🚧 | 支持 `@Safe`/`@Unsafe` 作用域、向下传播与块覆盖（`E2096`）；v0 强制原始指针解引用与 FFI/`@Native` 调用，指针算术/unsafe cast 已记录但尚未完全强制 |
 | `@Native` / FFI bridge | ✅/🚧 | `@Native(file:, abi:, symbol:)` 只声明头文件/ABI；`[build].target`、`[toolchain.<target>].cc/cxx`（可带 `sysroot`/`cflags`/`cxxflags`/`ldflags`）与 `[native].include/objects/libraries` 驱动构建。生成 `extern "C"` bridge：C 函数包装、`string` 以 `const char*` 传递、C++ class 通过 move-only 不透明句柄（`new (std::nothrow)`/`delete`、构造/析构/方法包装、无 `try`/`catch`）。`E2112`–`E2119` fail closed；旧 `@Native("symbol")` 为 `E2114`。测试：`coord_e2e_native_config`、`coord_e2e_native_annotations`、`coord_e2e_native_c_functions`、`coord_e2e_native_cpp_class`、`coord_e2e_native_cross`、`coord_e2e_native_unsafe`。遗留：per-object target 校验、Result proxy 错误映射、回调、交叉工具链链接验证、单文件 native 使用 |
@@ -2160,9 +2170,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 252 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 257 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **252 项**，且均 **252/252 通过**；macOS 注册同一套 252 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **257 项**，且均 **257/257 通过**；macOS 注册同一套 257 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 

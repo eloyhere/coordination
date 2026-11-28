@@ -6,7 +6,7 @@ Coordination is a statically typed systems language with **no macros**: compile-
 
 - Source files `.coo`; module interfaces `.coox`; compiler `coorc`.
 - Package manifests `coordination.toml` / `coord.pkg`; lockfile `coord.lock`.
-- Current baseline: **252/252 CTest cases passing on Windows and Linux** (the same 252-test suite on both); macOS registers the same suite but was not exercised in this environment.
+- Current baseline: **257/257 CTest cases passing on Windows and Linux** (the same 257-test suite on both); macOS registers the same suite but was not exercised in this environment.
 - The language and toolchain are wrapping up M3; [framework.md](framework.md) / [framework.zh-CN.md](framework.zh-CN.md) are authoritative, while this document focuses on usage.
 
 ## 1 Run It in 30 Seconds
@@ -115,14 +115,14 @@ Test status by OS:
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 252 | 252 | clean `out\build\coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 252 | 252 | full suite, `ctest -j 8` |
-| macOS | 252 expected | not run | same registration; no macOS host here |
+| Windows x64 (MSVC 19.52 / VS 2022) | 257 | 257 | clean `out\build\coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 257 | 257 | full suite, `ctest -j 8` |
+| macOS | 257 expected | not run | same registration; no macOS host here |
 
 There are no Windows-only or POSIX-only e2e tests at present. The scripts absorb the host differences (executable suffix, CRLF output, `file://` paths) instead of skipping tests; a future OS-bound test must use its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 - Windows uses presets derived from `windows-base` (Ninja + cl); Linux/macOS use `linux-release`/`macos-release`/`linux-debug`.
-- `ctest` registers **252 tests** on every platform (1 unit test plus 251 e2e); the registration has no blanket compiler guard. `coord_e2e_packages` needs neither a host C++ compiler nor network, while `coord_e2e_packages_build` and the other e2e tests need a working host C++ toolchain. The native bridge slice adds `coord_e2e_native_config`, `coord_e2e_native_annotations`, `coord_e2e_native_c_functions`, `coord_e2e_native_cpp_class`, `coord_e2e_native_cross` and `coord_e2e_native_unsafe`.
+- `ctest` registers **257 tests** on every platform (1 unit test plus 256 e2e); the registration has no blanket compiler guard. `coord_e2e_packages` needs neither a host C++ compiler nor network, while `coord_e2e_packages_build` and the other e2e tests need a working host C++ toolchain. The native bridge slice adds `coord_e2e_native_config`, `coord_e2e_native_annotations`, `coord_e2e_native_c_functions`, `coord_e2e_native_cpp_class`, `coord_e2e_native_cross` and `coord_e2e_native_unsafe`.
 - Native example projects under `examples/native` build their own objects first (`native/build.cmd` or `native/build.sh`) and then run `coorc run .`; the compiler and target come from their `coordination.toml`.
 - Sanitizers: `cmake -S . -B out/build/asan -G Ninja -DCOORD_SANITIZE=ON` builds with ASan + UBSan; `linux-sanitize` preset is provided. Run tests with `ASAN_OPTIONS=detect_leaks=0` when leak checks are not relevant.
 - Parser/compiler fuzzing: build with Clang and `-DCOORD_FUZZ=ON`; see [tests/fuzz/README.md](tests/fuzz/README.md). The parser fuzzer caught unbounded diagnostics; the compiler fuzzer exercises Sema/emitter and requires the `Checker` to outlive emission.
@@ -244,7 +244,7 @@ coorc build . -o out\my_app.exe
 
 ## 6 Cross-Platform
 
-Windows/Linux run the full 252-test suite (252/252); macOS registers the same suite but is expected/not run in this environment. The detailed matrix is [framework.md](framework.md) §6.6; host/target triples and compiler discovery are §6.5.
+Windows/Linux run the full 257-test suite (257/257); macOS registers the same suite but is expected/not run in this environment. The detailed matrix is [framework.md](framework.md) §6.6; host/target triples and compiler discovery are §6.5.
 
 - Generated programs use C++20 and `wmain`/`main` as appropriate; path/file APIs are UTF-8; see [framework.md](framework.md) §9.5.
 - Native cross-compilation is manifest/toolchain driven; MSVC cannot cross-compile and cross targets cannot `run`; see [framework.md](framework.md) §9.6.
@@ -314,7 +314,7 @@ integer main() {
 | [`tools/coorc`](tools/coorc) | CLI: compile, test, package management, mirror and diagnostics |
 | [`tests`](tests) | Unit tests, CTest, e2e scripts and fixtures |
 | [`examples`](examples) | Runnable `.coo` examples |
-| [`lib/standard`](lib/standard) | Current standard-library sources: `annotations.coo` and `utility.coo`; `documentation.coo` is a design draft and is not loaded |
+| [`lib/standard`](lib/standard) | Current standard-library sources: `annotations.coo`, `lambda.coo` and `utility.coo`; `documentation.coo` is a design draft and is not loaded |
 | [`framework.md`](framework.md) / [`framework.zh-CN.md`](framework.zh-CN.md) | Authoritative framework and language specification |
 | [`docs/grammar.ebnf`](docs/grammar.ebnf) | Formal grammar tracking the lexer/parser |
 
@@ -328,6 +328,7 @@ integer main() {
 - Safe/Unsafe v0: code is safe by default; `@Unsafe` may mark a module (`@Unsafe;`), class, function, method, constructor or block and propagates downwards, while `@Safe` overrides. `@Unsafe` only unlocks raw-pointer dereference, pointer arithmetic, `@Native`/FFI calls and unsafe casts — type/borrow/bounds checks stay active. Calling `@Unsafe`/`@Native` from safe scope reports `E2096`; `@Unsafe { ... }` blocks are allowed inside `@Safe` code as audit boundaries. v0 enforces pointer dereference and FFI calls first.
 - Copy v0: classes are not implicitly copyable when they contain `@Unique`/`@Share`/pointer fields; they must opt in with `@Copy(Deep)` (value fields + deep-copyable `@Unique` chain; rejects `@Share`/raw pointers/refs/cycles) or `@Copy(Shallow)` (member-wise copy, allows `@Share` and raw pointers, forbids `@Unique`). Deep-copyability and the need for explicit `@Copy` are checked recursively through value fields and base classes. Pure value classes keep implicit copies for compatibility. `@Copy` errors report `E2095`; a `[x]` lock capture of a class requires `@Copy(Deep)`.
 - ScopedLock/@Lock v0: `ScopedLock guard = ScopedLock(mutex);` is an RAII `std::lock_guard<std::mutex>` for a named `Mutex` lvalue and releases on every scope exit; it is non-copyable (`E2092`) and local-only. `@Lock(Exclusive, mutex, [captures]) { ... }` is the block form: `[x]` copies primitive/string/enum values and class values require `@Copy(Deep)` (`E2094` otherwise), `[&x]` is a mutable borrow and `[const&x]` a read-only borrow whose calls must target `@ReadOnly` methods; writes to uncaptured/`const&` objects and capability errors report `E2094`, escaping captures report `E2039`, and the legacy `@Lock(mutex)` form reports `E2094`. Only direct calls/writes are checked (no alias/data-race proof); uncaptured class objects only allow `@ReadOnly` calls, nested `@Lock` is rejected (`E2094`), and `[x]` copies may be returned while borrow captures cannot escape (`E2039`); there is no timeout, try-lock or reentrancy check: nested locking of the same mutex deadlocks.
+- `@Transaction(tx)` v0 is block-only: `tx` must be a mutable named lvalue whose class/interface nominally implements `TransactionProtocol` (`begin/commit/rollback`). Natural fall-through commits; any early exit, including `@Result`/`@Expect` error bubbling, rolls back. Nested transactions, `const`/`@Unique`/`@Share`/`@Weak` receivers and combining `@Transaction` with `@Retention` are rejected (`E2120`–`E2122`); function/method/class scopes and `@Lock` composition remain ⏳.
 - Mutex v0: a built-in non-copyable `Mutex` lowers to `std::mutex` with manual `lock()`/`unlock()`/`tryLock()`; copying or assigning reports `E2091`. There is no RAII guard and no static data-race analysis; forgetting `unlock()` blocks other threads. `Mutex` works as a local or class field (share the owning object with `@Share`); parameters/returns are ⏳.
 - Thread v0: a built-in move-only `Thread` is created from a `() -> void` entry with `join()`/`detach()`/`joinable()` and `hardwareConcurrency()`. Entries must own their captures (`[]`, `[=]`, `[x]`, `@Share` copies); `[&]`, `[&x]`, `[this]` and call-scoped function values are rejected with `E2090`. A joinable thread must be joined or detached before destruction; shared mutable state is not data-race safe, and synchronization primitives, scoped threads and non-local `Thread` positions are ⏳.
 - Ownership and borrow checking remain a conservative subset: `&` cannot be returned, stored in fields, or used as a container element; by-reference closures cannot be returned, stored in fields/container literals or assigned to outer-scope variables (`E2039`), while full cross-thread borrow analysis and lifetime analysis are incomplete. Function-typed parameters are call-scoped borrows: returning or storing them is rejected. `@Share` cycles have type-graph, self-assignment and runtime edge-graph checks; in-class field initializers and some aliases are not tracked.
