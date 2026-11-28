@@ -1,0 +1,30 @@
+// Consumer package: no explicit import is needed because the coord.pkg
+// dependency merges the library declarations. Every operation below crosses
+// the package boundary with a 128-bit fix shape.
+integer main() {
+    @Length(128) @Radix(10) @Power(2) fix big = 10000000000000000000000000000.0;
+    @Length(128) @Radix(10) @Power(2) fix ten = 10.0;
+
+    print(scale(big));
+
+    @Length(128) @Power(2) fix coarse = 1.5;
+    @Length(128) @Power(4) fix fine = 1.2345;
+    print(pick(coarse));
+    print(pick(fine));
+
+    print(mask());
+
+    Ledger ledger(big);
+    print(ledger.balance);
+    print(ledger.deposit(ten));
+    ledger.balance = ledger.balance + ten;
+    print(ledger.balance);
+
+    Array<@Length(128) @Radix(10) @Power(2) fix> values = [big, ten];
+    print(total(values));
+
+    OrderedMap<string, @Length(128) @Radix(10) @Power(2) fix> table;
+    table.set("big", big);
+    print(lookup(table, "big"));
+    return 0;
+}

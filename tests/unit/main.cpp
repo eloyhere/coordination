@@ -2363,6 +2363,33 @@ public:
 export integer add(integer left, integer right) {
   return left + right;
 }
+
+export @Length(128) @Radix(10) @Power(2) fix scale(@Length(128) @Radix(10) @Power(2) fix value) {
+  @Length(128) @Radix(10) @Power(2) fix half = 0.5;
+  return value * half;
+}
+
+export class Ledger {
+public:
+  @Length(128) @Radix(10) @Power(2) fix balance;
+
+  Ledger(@Length(128) @Radix(10) @Power(2) fix opening) {
+    balance = opening;
+  }
+
+  @Length(128) @Radix(10) @Power(2) fix add(@Length(128) @Radix(10) @Power(2) fix amount) {
+    balance = balance + amount;
+    return balance;
+  }
+}
+
+export @Length(128) @Radix(10) @Power(2) fix total(Array<@Length(128) @Radix(10) @Power(2) fix> values) {
+  @Length(128) @Radix(10) @Power(2) fix sum = 0.0;
+  for value in values {
+    sum = sum + value;
+  }
+  return sum;
+}
 )");
   CHECK(!harness.diagnostics.hasErrors());
   const std::string text = coord::InterfaceWriter::write(*harness.module);
@@ -2370,6 +2397,26 @@ export integer add(integer left, integer right) {
   CHECK(text.find("File(string path);") != std::string::npos);
   CHECK(text.find("integer size() const;") != std::string::npos);
   CHECK(text.find("export integer add(integer left, integer right);") !=
+        std::string::npos);
+
+  // A numeric type keeps its static shape in the public interface: the raw
+  // width, radix and power never degrade to the default 64/10/0 `fix`.
+  CHECK(text.find(
+            "export @Length(128) @Radix(10) @Power(2) fix scale("
+            "@Length(128) @Radix(10) @Power(2) fix value);") !=
+        std::string::npos);
+  CHECK(text.find("  @Length(128) @Radix(10) @Power(2) fix balance;") !=
+        std::string::npos);
+  CHECK(text.find("Ledger(@Length(128) @Radix(10) @Power(2) fix opening);") !=
+        std::string::npos);
+  CHECK(text.find("@Length(128) @Radix(10) @Power(2) fix add("
+                  "@Length(128) @Radix(10) @Power(2) fix amount);") !=
+        std::string::npos);
+  // Container element shapes are part of the type, including inside a generic
+  // argument list.
+  CHECK(text.find("Array<@Length(128) @Radix(10) @Power(2) fix> values") !=
+        std::string::npos);
+  CHECK(text.find("export @Length(128) @Radix(10) @Power(2) fix total(") !=
         std::string::npos);
 }
 
@@ -3459,6 +3506,18 @@ public:
 }
 enumerate Color { Red = 0, Green = 1 }
 export integer add(integer left, integer right) { return left + right; }
+
+export @Length(128) @Radix(10) @Power(2) fix scale(@Length(128) @Radix(10) @Power(2) fix value) {
+  return value;
+}
+
+export class Ledger {
+public:
+  @Length(128) @Radix(10) @Power(2) fix balance;
+  Ledger(@Length(128) @Radix(10) @Power(2) fix opening) {
+    balance = opening;
+  }
+}
 )");
   CHECK(!harness.diagnostics.hasErrors());
   const std::string text = coord::InterfaceWriter::write(*harness.module);
@@ -3470,6 +3529,8 @@ export integer add(integer left, integer right) { return left + right; }
   bool file = false;
   bool color = false;
   bool add = false;
+  bool scale = false;
+  bool ledger = false;
   for (const auto& decl : module.declarations) {
     if (decl.name == "File") {
       file = true;
@@ -3488,11 +3549,35 @@ export integer add(integer left, integer right) { return left + right; }
       CHECK(decl.kind == coord::InterfaceDecl::Kind::Function);
       CHECK(decl.members.size() == 1);
       CHECK(decl.members[0].params.size() == 2);
+    } else if (decl.name == "scale") {
+      scale = true;
+      CHECK(decl.kind == coord::InterfaceDecl::Kind::Function);
+      CHECK(decl.members.size() == 1);
+      if (decl.members.size() == 1) {
+        CHECK(decl.members[0].type ==
+              "@Length(128) @Radix(10) @Power(2) fix");
+        CHECK(decl.members[0].params.size() == 1);
+        if (decl.members[0].params.size() == 1) {
+          CHECK(decl.members[0].params[0].first ==
+                "@Length(128) @Radix(10) @Power(2) fix");
+        }
+      }
+    } else if (decl.name == "Ledger") {
+      ledger = true;
+      CHECK(decl.members.size() >= 2);
+      if (!decl.members.empty()) {
+        CHECK(decl.members[0].kind == coord::InterfaceMember::Kind::Field);
+        CHECK(decl.members[0].type ==
+              "@Length(128) @Radix(10) @Power(2) fix");
+        CHECK(decl.members[0].name == "balance");
+      }
     }
   }
   CHECK(file);
   CHECK(color);
   CHECK(add);
+  CHECK(scale);
+  CHECK(ledger);
 
   coord::InterfaceModule broken;
   CHECK(!coord::InterfaceReader::read("module a\nclass X {\n", broken, error));

@@ -948,6 +948,68 @@ add_test(NAME coord_e2e_fix128_literal_error
     -DEXPECT_SUBSTRING=E2105
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
+# --- Cross-module / cross-package @Length(128) fix ABI ---------------------
+# The exported API keeps @Length(128) @Radix(10) @Power(2) on function
+# signatures, class fields, container elements and map values. The printed
+# values are wider than 64 bits, so a degraded default shape cannot pass.
+add_test(NAME coord_e2e_abi128_modules
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/abi128/main.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_modules
+    -DEXPECTED=5000000000000000000000000000|1.5|1.2345|11111111|10000000000000000000000000000|10000000000000000000000000010|10000000000000000000000000020|10000000000000000000000000010|10000000000000000000000000000
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_abi128_packages
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi128/app
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_packages
+    -DEXPECTED=5000000000000000000000000000|1.5|1.2345|11111111|10000000000000000000000000000|10000000000000000000000000010|10000000000000000000000000020|10000000000000000000000000010|10000000000000000000000000000
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_abi128_packages_deps
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi128/app
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_packages_deps
+    -DEXPECTED=abi128lib|abi128app
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/package_deps.cmake)
+
+add_test(NAME coord_e2e_abi128_coox
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DLIB=${CMAKE_CURRENT_SOURCE_DIR}/../examples/abi128/lib.coo
+    -DAPP=${CMAKE_CURRENT_SOURCE_DIR}/fixtures/abi128/app
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_coox
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/abi128_coox.cmake)
+
+add_test(NAME coord_e2e_abi128_shape_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/abi128/shape_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_shape_error
+    -DEXPECT_SUBSTRING=E2109
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_abi128_container_shape_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/abi128/container_shape_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_container_shape_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+# The C ABI has no portable 128-bit type: the @Native signature must be
+# rejected explicitly and no bridge may be generated.
+add_test(NAME coord_e2e_abi128_native_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/abi128/native128_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_abi128_native_error
+    -DEXPECT_SUBSTRING=128-bit
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_fix_copy
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

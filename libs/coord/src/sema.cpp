@@ -3477,19 +3477,41 @@ bool isNativeClassType(const Type* type) {
          type->decl != nullptr && type->decl->isNative;
 }
 
+/// A 128-bit integer/fix has no portable C ABI representation, so the native
+/// bridge must reject it instead of silently narrowing or emitting a broken
+/// bridge. The width may live on the resolved type or on the type expression's
+/// numeric annotation (the two are normally equal).
+bool is128BitNumeric(const Type* type, int length) {
+  if (type == nullptr) {
+    return false;
+  }
+  if (type->kind != TypeKind::Int && type->kind != TypeKind::Fix) {
+    return false;
+  }
+  return length == 128 || type->length == 128;
+}
+
 /// Checks the resolved signature of one native callable.
 void validateNativeSignature(const Decl& callable, const Type* returnType,
                              DiagnosticEngine& diagnostics) {
-  if (!native::isAbiTypeSupported(returnType,
-                                  callable.length)) {
-    diagnostics.error(
-        callable.span, "E2078",
-        "@Native supports only integer/boolean/float/string/void signatures "
-        "with fixed 8/16/32/64-bit integers");
+  if (!native::isAbiTypeSupported(returnType, callable.length)) {
+    if (is128BitNumeric(returnType, callable.length)) {
+      diagnostics.error(
+          callable.span, "E2078",
+          "@Native cannot return a 128-bit integer/fix: the C ABI has no "
+          "portable 128-bit type; use @Length(64) or narrower");
+    } else {
+      diagnostics.error(
+          callable.span, "E2078",
+          "@Native supports only integer/boolean/float/string/void signatures "
+          "with fixed 8/16/32/64-bit integers");
+    }
   }
   for (const Param& param : callable.params) {
     const Type* paramType =
         param.type != nullptr ? param.type->resolved : nullptr;
+    const int paramLength =
+        param.type != nullptr ? param.type->numericLength : 0;
     if (param.name.empty()) {
       diagnostics.error(param.span, "E2113",
                         "parameters of a native declaration must be named");
@@ -3499,14 +3521,18 @@ void validateNativeSignature(const Decl& callable, const Type* returnType,
                         "@Native parameters cannot be void");
       continue;
     }
-    if (!native::isAbiTypeSupported(paramType,
-                                    param.type != nullptr
-                                        ? param.type->numericLength
-                                        : 0)) {
-      diagnostics.error(
-          param.span, "E2078",
-          "@Native parameters must be integer, boolean, float or string "
-          "with a fixed 8/16/32/64-bit width");
+    if (!native::isAbiTypeSupported(paramType, paramLength)) {
+      if (is128BitNumeric(paramType, paramLength)) {
+        diagnostics.error(
+            param.span, "E2078",
+            "@Native cannot pass a 128-bit integer/fix: the C ABI has no "
+            "portable 128-bit type; use @Length(64) or narrower");
+      } else {
+        diagnostics.error(
+            param.span, "E2078",
+            "@Native parameters must be integer, boolean, float or string "
+            "with a fixed 8/16/32/64-bit width");
+      }
     }
   }
 }

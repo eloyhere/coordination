@@ -1,0 +1,38 @@
+// Consumer of the @Length(128) fix API in lib.coo. Every read, write and call
+// crosses the module boundary; the values are wider than 64 bits so a shape
+// degradation is visible in the output.
+import lib;
+
+integer main() {
+    @Length(128) @Radix(10) @Power(2) fix big = 10000000000000000000000000000.0;
+    @Length(128) @Radix(10) @Power(2) fix ten = 10.0;
+
+    // Return value and parameter shape.
+    print(scale(big));
+
+    // Same function name, two distinct @Power shapes.
+    @Length(128) @Power(2) fix coarse = 1.5;
+    @Length(128) @Power(4) fix fine = 1.2345;
+    print(pick(coarse));
+    print(pick(fine));
+
+    // @Radix(2) survives the module boundary.
+    print(mask());
+
+    // Class field layout: construct, read, write back and call a method.
+    Ledger ledger(big);
+    print(ledger.balance);
+    print(ledger.deposit(ten));
+    ledger.balance = ledger.balance + ten;
+    print(ledger.balance);
+
+    // Container element shape.
+    Array<@Length(128) @Radix(10) @Power(2) fix> values = [big, ten];
+    print(total(values));
+
+    // Map value shape.
+    OrderedMap<string, @Length(128) @Radix(10) @Power(2) fix> table;
+    table.set("big", big);
+    print(lookup(table, "big"));
+    return 0;
+}

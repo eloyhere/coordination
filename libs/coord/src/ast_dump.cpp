@@ -1,5 +1,6 @@
 #include "coord/ast.h"
 
+#include <limits>
 #include <ostream>
 #include <sstream>
 
@@ -288,57 +289,94 @@ void dumpDecl(const Decl* decl, std::ostream& out, int depth) {
 
 }  // namespace
 
-std::string describeType(const TypeExpr* type) {
+namespace {
+
+/// The canonical spelling of a type's static numeric shape. Only annotations
+/// with a resolved integer argument are rendered; an invalid argument is
+/// already a Sema error and no interface is written in that case.
+std::string numericAnnotationPrefix(const TypeExpr* type) {
+  if (type == nullptr) {
+    return {};
+  }
+  std::string result;
+  if (type->hasNumericLength &&
+      type->numericLength != std::numeric_limits<int>::min()) {
+    result += "@Length(" + std::to_string(type->numericLength) + ") ";
+  }
+  if (type->hasNumericRadix &&
+      type->numericRadix != std::numeric_limits<int>::min()) {
+    result += "@Radix(" + std::to_string(type->numericRadix) + ") ";
+  }
+  if (type->hasNumericPower &&
+      type->numericPower != std::numeric_limits<int>::min()) {
+    result += "@Power(" + std::to_string(type->numericPower) + ") ";
+  }
+  return result;
+}
+
+std::string describeTypeImpl(const TypeExpr* type, bool numeric) {
   if (type == nullptr) {
     return "<none>";
   }
+  const std::string prefix = numeric ? numericAnnotationPrefix(type) : "";
   switch (type->kind) {
     case TypeExprKind::Named: {
-      std::string result = type->name;
+      std::string result = prefix + type->name;
       if (!type->args.empty()) {
         result += '<';
         for (std::size_t i = 0; i < type->args.size(); ++i) {
           if (i != 0) {
             result += ", ";
           }
-          result += describeType(type->args[i].get());
+          result += describeTypeImpl(type->args[i].get(), numeric);
         }
         result += '>';
       }
       return result;
     }
     case TypeExprKind::Pointer:
-      return describeType(type->inner.get()) + "*";
+      return prefix + describeTypeImpl(type->inner.get(), numeric) + "*";
     case TypeExprKind::Ref:
-      return describeType(type->inner.get()) + "&";
+      return prefix + describeTypeImpl(type->inner.get(), numeric) + "&";
     case TypeExprKind::Const:
-      return "const " + describeType(type->inner.get());
+      return prefix + "const " + describeTypeImpl(type->inner.get(), numeric);
     case TypeExprKind::Union: {
-      std::string result;
+      std::string result = prefix;
       for (std::size_t i = 0; i < type->args.size(); ++i) {
         if (i != 0) {
           result += " | ";
         }
-        result += describeType(type->args[i].get());
+        result += describeTypeImpl(type->args[i].get(), numeric);
       }
       return result;
     }
     case TypeExprKind::Intersect: {
-      std::string result;
+      std::string result = prefix;
       for (std::size_t i = 0; i < type->args.size(); ++i) {
         if (i != 0) {
           result += " & ";
         }
-        result += describeType(type->args[i].get());
+        result += describeTypeImpl(type->args[i].get(), numeric);
       }
       return result;
     }
     case TypeExprKind::Function:
-      return "(...) -> " + describeType(type->returnType.get());
+      return prefix + "(...) -> " +
+             describeTypeImpl(type->returnType.get(), numeric);
     case TypeExprKind::Array:
-      return describeType(type->inner.get()) + "[N]";
+      return prefix + describeTypeImpl(type->inner.get(), numeric) + "[N]";
   }
   return "<invalid>";
+}
+
+}  // namespace
+
+std::string describeType(const TypeExpr* type) {
+  return describeTypeImpl(type, false);
+}
+
+std::string describeTypeWithNumericAnnotations(const TypeExpr* type) {
+  return describeTypeImpl(type, true);
 }
 
 std::string describeDeclKind(DeclKind kind) {

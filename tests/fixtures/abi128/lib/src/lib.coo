@@ -1,0 +1,47 @@
+// Exported @Length(128) fix API for the two-package ABI fixture. This file is
+// the package-mode twin of examples/abi128/lib.coo: the consumer package gets
+// these declarations through its coord.pkg dependency.
+export @Length(128) @Radix(10) @Power(2) fix scale(@Length(128) @Radix(10) @Power(2) fix value) {
+    @Length(128) @Radix(10) @Power(2) fix half = 0.5;
+    return value * half;
+}
+
+export @Length(128) @Power(2) fix pick(@Length(128) @Power(2) fix value) {
+    return value;
+}
+
+export @Length(128) @Power(4) fix pick(@Length(128) @Power(4) fix value) {
+    return value;
+}
+
+export @Length(128) @Radix(2) @Power(0) fix mask() {
+    @Length(128) @Radix(2) @Power(0) fix bits = 255.0;
+    return bits;
+}
+
+export class Ledger {
+public:
+    @Length(128) @Radix(10) @Power(2) fix balance;
+
+    Ledger(@Length(128) @Radix(10) @Power(2) fix opening) {
+        balance = opening;
+    }
+
+    @Length(128) @Radix(10) @Power(2) fix deposit(@Length(128) @Radix(10) @Power(2) fix amount) {
+        balance = balance + amount;
+        return balance;
+    }
+}
+
+export @Length(128) @Radix(10) @Power(2) fix total(Array<@Length(128) @Radix(10) @Power(2) fix> values) {
+    @Length(128) @Radix(10) @Power(2) fix sum = 0.0;
+    for value in values {
+        sum = sum + value;
+    }
+    return sum;
+}
+
+export @Length(128) @Radix(10) @Power(2) fix lookup(OrderedMap<string, @Length(128) @Radix(10) @Power(2) fix> table, string key) {
+    @Length(128) @Radix(10) @Power(2) fix missing = 0.0;
+    return table.get(key).orElse(missing);
+}

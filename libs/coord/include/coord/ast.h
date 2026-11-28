@@ -532,6 +532,12 @@ struct ModuleAst {
 // ---------------------------------------------------------------------------
 
 [[nodiscard]] std::string describeType(const TypeExpr* type);
+/// Like describeType, but a numeric type keeps its static shape: a
+/// `@Length(128) @Radix(10) @Power(2) fix` is rendered with those annotations
+/// instead of collapsing to the default `fix`. Used by the `.coox` writer so a
+/// public interface never loses its numeric ABI shape. Container element types
+/// are rendered recursively.
+[[nodiscard]] std::string describeTypeWithNumericAnnotations(const TypeExpr* type);
 [[nodiscard]] std::string describeDeclKind(DeclKind kind);
 [[nodiscard]] std::string describeExprKind(ExprKind kind);
 

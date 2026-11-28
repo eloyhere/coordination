@@ -50,9 +50,21 @@ class InterfaceWriter {
   static std::string annotations(const Decl& decl) {
     std::string result;
     for (const AnnotationUse& use : decl.annotations) {
+      // The numeric shape annotations belong to the type expression. They are
+      // rendered by describeTypeWithNumericAnnotations so the interface keeps
+      // @Length/@Radix/@Power arguments instead of degrading to `fix`.
+      if (use.name == "Length" || use.name == "Radix" ||
+          use.name == "Power") {
+        continue;
+      }
       result += "@" + use.name + " ";
     }
     return result;
+  }
+
+  static std::string typeText(const TypeExpr* type) {
+    return type != nullptr ? describeTypeWithNumericAnnotations(type)
+                           : "void";
   }
 
   static std::string visibility(Access access) {
@@ -75,7 +87,7 @@ class InterfaceWriter {
     } else if (decl.kind == DeclKind::Destructor) {
       result = "~" + decl.name;
     } else {
-      result = decl.type != nullptr ? describeType(decl.type.get()) : "void";
+      result = typeText(decl.type.get());
       result += " " + decl.name;
     }
     result += "(";
@@ -84,7 +96,7 @@ class InterfaceWriter {
         result += ", ";
       }
       if (decl.params[i].type != nullptr) {
-        result += describeType(decl.params[i].type.get());
+        result += typeText(decl.params[i].type.get());
       }
       if (!decl.params[i].name.empty()) {
         result += " " + decl.params[i].name;
@@ -110,10 +122,7 @@ class InterfaceWriter {
       out << pad;
       switch (member->kind) {
         case DeclKind::Field:
-          out << (member->type != nullptr
-                      ? describeType(member->type.get())
-                      : "void")
-              << ' ' << member->name << ";\n";
+          out << typeText(member->type.get()) << ' ' << member->name << ";\n";
           break;
         case DeclKind::Constructor:
         case DeclKind::Destructor:
@@ -136,7 +145,7 @@ class InterfaceWriter {
             << (decl.kind == DeclKind::Class ? "class " : "interface ")
             << decl.name;
         if (decl.base != nullptr) {
-          out << " extends " << describeType(decl.base.get());
+          out << " extends " << typeText(decl.base.get());
         }
         if (!decl.interfaces.empty()) {
           out << " implements ";
@@ -144,7 +153,7 @@ class InterfaceWriter {
             if (i != 0) {
               out << ", ";
             }
-            out << describeType(decl.interfaces[i].get());
+            out << typeText(decl.interfaces[i].get());
           }
         }
         out << " {\n";
@@ -166,8 +175,7 @@ class InterfaceWriter {
         break;
       case DeclKind::Const:
         out << pad << annotations(decl) << prefix << "const "
-            << (decl.type != nullptr ? describeType(decl.type.get()) : "void")
-            << ' ' << decl.name << ";\n";
+            << typeText(decl.type.get()) << ' ' << decl.name << ";\n";
         break;
       case DeclKind::Annotation:
         out << pad << annotations(decl) << prefix << "annotation "
@@ -228,7 +236,8 @@ class InterfaceReader {
           module.modulePath = splitPath(trimmed.substr(7));
           continue;
         }
-        std::string header = stripDecorations(trimmed);
+        std::string numericShape;
+        std::string header = stripDecorations(trimmed, numericShape);
         if (startsWith(header, "class ") ||
             startsWith(header, "interface ") ||
             startsWith(header, "enumerate ") ||
@@ -288,18 +297,19 @@ class InterfaceReader {
             error = "malformed const declaration";
             return false;
           }
-          decl.type = trim(rest.substr(0, splitAt));
+          decl.type = numericShape + trim(rest.substr(0, splitAt));
           decl.name = trim(rest.substr(splitAt + 1));
           module.declarations.push_back(std::move(decl));
           continue;
         }
-        if (header.find('(') != std::string::npos) {
+        if (looksLikeCallable(header)) {
           InterfaceDecl decl;
           decl.kind = InterfaceDecl::Kind::Function;
           InterfaceMember member;
           if (!parseCallable(header, member, error)) {
             return false;
           }
+          member.type = numericShape + member.type;
           decl.name = member.name;
           decl.members.push_back(std::move(member));
           module.declarations.push_back(std::move(decl));
@@ -334,7 +344,7 @@ class InterfaceReader {
         continue;
       }
       InterfaceMember member;
-      if (trimmed.find('(') != std::string::npos) {
+      if (looksLikeCallable(trimmed)) {
         if (!parseCallable(trimmed, member, error)) {
           return false;
         }
@@ -379,17 +389,51 @@ class InterfaceReader {
     return value.rfind(prefix, 0) == 0;
   }
 
-  static std::string stripDecorations(const std::string& line) {
+  /// A field type may carry numeric annotations such as `@Length(128)`, so a
+  /// bare '(' no longer identifies a callable. A callable line is one whose
+  /// last token before the optional `const`/`;` is the parameter-list ')'.
+  static bool looksLikeCallable(const std::string& line) {
+    std::string body = trim(line);
+    if (!body.empty() && body.back() == ';') {
+      body.pop_back();
+    }
+    body = trim(body);
+    while (body.size() > 6 &&
+           body.compare(body.size() - 6, 6, " const") == 0) {
+      body = trim(body.substr(0, body.size() - 6));
+    }
+    return !body.empty() && body.back() == ')' &&
+           body.find('(') != std::string::npos;
+  }
+
+  /// Strips the declaration-level decorations from a top-level line: the
+  /// optional `export`, and any leading annotations. Numeric shape annotations
+  /// are the type's canonical spelling, so they are collected into
+  /// `numericShape` and the caller re-attaches them to the type instead of
+  /// losing @Length/@Radix/@Power.
+  static std::string stripDecorations(const std::string& line,
+                                      std::string& numericShape) {
+    numericShape.clear();
     std::string result = line;
-    while (!result.empty() && result.front() == '@') {
+    for (;;) {
+      if (startsWith(result, "export ")) {
+        result = trim(result.substr(7));
+        continue;
+      }
+      if (result.empty() || result.front() != '@') {
+        break;
+      }
       const std::size_t space = result.find(' ');
       if (space == std::string::npos) {
-        return result;
+        break;
+      }
+      const std::string annotation = result.substr(0, space);
+      if (startsWith(annotation, "@Length") ||
+          startsWith(annotation, "@Radix") ||
+          startsWith(annotation, "@Power")) {
+        numericShape += annotation + " ";
       }
       result = trim(result.substr(space + 1));
-    }
-    if (startsWith(result, "export ")) {
-      result = result.substr(7);
     }
     return result;
   }
@@ -423,8 +467,25 @@ class InterfaceReader {
 
   static bool parseCallable(const std::string& line, InterfaceMember& member,
                             std::string& error) {
-    const std::size_t open = line.find('(');
-    const std::size_t close = line.find(')', open);
+    // The parameter list is the parenthesized group that ends the callable;
+    // return-type and parameter annotations may contain their own parentheses
+    // (`@Length(128)`), so scan back from the final ')' to its matching '('.
+    const std::size_t close = line.find_last_of(')');
+    std::size_t open = std::string::npos;
+    if (close != std::string::npos) {
+      int depth = 0;
+      for (std::size_t i = close + 1; i-- > 0;) {
+        if (line[i] == ')') {
+          ++depth;
+        } else if (line[i] == '(') {
+          --depth;
+          if (depth == 0) {
+            open = i;
+            break;
+          }
+        }
+      }
+    }
     if (open == std::string::npos || close == std::string::npos) {
       error = "malformed callable: " + line;
       return false;

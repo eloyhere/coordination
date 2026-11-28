@@ -1,0 +1,10 @@
+// Negative: `total` accepts Array<@Length(128) ... fix>; an Array with a
+// 64-bit element shape is a different container type (E2005). Container element
+// shape must not be dropped at the module boundary.
+import lib;
+
+integer main() {
+    Array<@Length(64) @Power(2) fix> narrow = [1.5];
+    print(total(narrow));
+    return 0;
+}

@@ -1,0 +1,12 @@
+// Negative: the exported function returns @Length(128) @Power(2) fix, but the
+// consumer target has no numeric annotation, so the shape would change from
+// 128/10/2 to the default 64/10/0. This must be rejected (E2109), never
+// silently truncated.
+import lib;
+
+integer main() {
+    @Length(128) @Radix(10) @Power(2) fix big = 10000000000000000000000000000.0;
+    fix lossy = scale(big);
+    print(lossy);
+    return 0;
+}

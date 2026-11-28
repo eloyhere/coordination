@@ -1,0 +1,54 @@
+// Exported @Length(128) fix API. A consumer must observe the exact static
+// shape (@Length(128) @Radix(10) @Power(2)) on the function signature, the
+// class field, container elements and map values. The raw values below are
+// far wider than 64 bits, so a silent degradation to the default
+// @Length(64) @Radix(10) @Power(0) shape would change the printed result.
+
+export @Length(128) @Radix(10) @Power(2) fix scale(@Length(128) @Radix(10) @Power(2) fix value) {
+    @Length(128) @Radix(10) @Power(2) fix half = 0.5;
+    return value * half;
+}
+
+// Two exported overloads that differ only in the static fix shape. The C++
+// ABI must keep them distinct (Fix<2,10,128> vs Fix<4,10,128>).
+export @Length(128) @Power(2) fix pick(@Length(128) @Power(2) fix value) {
+    return value;
+}
+
+export @Length(128) @Power(4) fix pick(@Length(128) @Power(4) fix value) {
+    return value;
+}
+
+// A non-decimal radix proves @Radix is part of the exported shape: 255 prints
+// as 11111111 only when the consumer still sees @Radix(2).
+export @Length(128) @Radix(2) @Power(0) fix mask() {
+    @Length(128) @Radix(2) @Power(0) fix bits = 255.0;
+    return bits;
+}
+
+export class Ledger {
+public:
+    @Length(128) @Radix(10) @Power(2) fix balance;
+
+    Ledger(@Length(128) @Radix(10) @Power(2) fix opening) {
+        balance = opening;
+    }
+
+    @Length(128) @Radix(10) @Power(2) fix deposit(@Length(128) @Radix(10) @Power(2) fix amount) {
+        balance = balance + amount;
+        return balance;
+    }
+}
+
+export @Length(128) @Radix(10) @Power(2) fix total(Array<@Length(128) @Radix(10) @Power(2) fix> values) {
+    @Length(128) @Radix(10) @Power(2) fix sum = 0.0;
+    for value in values {
+        sum = sum + value;
+    }
+    return sum;
+}
+
+export @Length(128) @Radix(10) @Power(2) fix lookup(OrderedMap<string, @Length(128) @Radix(10) @Power(2) fix> table, string key) {
+    @Length(128) @Radix(10) @Power(2) fix missing = 0.0;
+    return table.get(key).orElse(missing);
+}

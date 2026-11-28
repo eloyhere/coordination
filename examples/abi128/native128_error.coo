@@ -1,0 +1,10 @@
+// Negative: a @Native signature cannot pass or return a 128-bit integer/fix.
+// The C ABI has no portable 128-bit type; the front end must reject this
+// explicitly (E2078) instead of narrowing or emitting a broken bridge.
+
+@Native(file: "examples/abi128/native_abi128.h", abi: "c", symbol: "coo_native_fix128")
+@Length(128) @Radix(10) @Power(2) fix nativeScale(@Length(128) @Radix(10) @Power(2) fix value);
+
+integer main() {
+    return 0;
+}
