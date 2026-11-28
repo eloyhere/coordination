@@ -2064,8 +2064,13 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2033` | `override` without a virtual base method |
 | `E2034` | Non-covariant return type |
 | `E2035` | Overriding a virtual method without `override` (including interface implementations) |
+| `E2036` | `super` initializer/use without a base class |
+| `E2037` | Duplicate `super`/field initializer, or an illegal field initializer |
+| `E2038` | Unknown field in a `super` initializer |
 | `E2039` | Non-escaping `&` returned, stored in a field/container, passed across threads, or captured by an escaping closure — also a by-reference closure returned, stored in a field/container literal, or stored in an outer-scope variable |
 | `E2040` | Annotation target mismatch (`@Target`) |
+| `E2041` | Unknown annotation |
+| `E2042` | Non-repeatable annotation applied more than once |
 | `E2044` | Illegal `@Retention` stage on a code block (only `Compile`/`Runtime`; `Invocation`/`enum` report this) |
 | `E2045` | `@Unique` copied, used after move, or borrowing a moved `@Unique` |
 | `E2046` | Assigning null to a non-`@Optional` `T*`/`@Unique`/`@Share` |
@@ -2108,6 +2113,7 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2059` | `AnnotationProcessor.process` does not take a single `Description` |
 | `E2060` | AnnotationProcessor contract: missing/duplicate `process`, missing `override`, a non-annotation implementer, or a class/interface/enumerate implementing `AnnotationProcessor` |
 | `E2061` | Removed `@Processor` method annotation is still used (migration error) |
+| `E2062` | `line()` requires a file string and a line number |
 | `E2063` | `@Proxy` handler/trap invalid, missing trap, or illegal policy; illegal `@Destructure`/`@Construct` hook signature |
 | `E2064` | `@Test` is not a zero-argument void function, or bad test/assertion arguments |
 | `E2065` | `@Unique`/`@Share` used together or on a non-class/pointer type |
@@ -2122,6 +2128,7 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2075` | `@Invocation` handler does not implement `InvocationHandler` |
 | `E2076` | No matching or ambiguous `@Constructure` constructor for a typed/named literal; also used for illegal/duplicate documentation tags |
 | `E2077` | `match` is not exhaustive (missing enum variant/boolean value, or no `_` for another scalar), the value type is unsupported, a pattern does not fit the value, a range is not on integer/character, or a binding/or-pattern is illegal |
+| `E2079` | Lambda/function-value target error: missing or incompatible function target, parameter arity mismatch, capturing lambda to function pointer, generic-lambda arity mismatch, or a generic lambda used as a polymorphic first-class value |
 | `E2087` | Invalid lambda capture: unknown identifier, duplicate capture, misplaced/repeated default capture, mixed default mode, unlisted outer name with an explicit list, implicit `this` without `[this]` |
 | `E2088` | Assignment or `++`/`--` to an explicit by-value lambda capture (read-only in v0) |
 | `E2090` | Thread/ScopedThread rules: bad entry call/signature, by-reference/`this` capture, call-scoped function value, copying/assigning a thread value, or `hardwareConcurrency()` with arguments |

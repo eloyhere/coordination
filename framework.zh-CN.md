@@ -2024,8 +2024,13 @@ coorc config list|get|set
 | `E2033` | `override` 缺少 virtual 基方法 |
 | `E2034` | 返回值不协变 |
 | `E2035` | 覆写 virtual 方法未标 `override`（含接口实现） |
+| `E2036` | 没有基类却使用 `super` 初始化/调用 |
+| `E2037` | 重复的 `super`/字段初始化，或非法字段初始化 |
+| `E2038` | `super` 初始化中出现未知字段 |
 | `E2039` | 非逃逸 `&` 被返回、存字段/容器、跨线程或逃逸闭包捕获——也覆盖按引用闭包被返回、存入字段/容器字面量或赋给外层作用域变量 |
 | `E2040` | 注解目标不匹配（`@Target`） |
+| `E2041` | 未知注解 |
+| `E2042` | 非 `@Repeatable` 注解被重复应用 |
 | `E2044` | 代码块上的 `@Retention` 阶段非法（只允许 `Compile`/`Runtime`；`Invocation`/`enum` 报错） |
 | `E2045` | `@Unique` 被复制、移动后使用，或借用了已移动的 `@Unique` |
 | `E2046` | 把空值赋给非 `@Optional` 的 `T*`/`@Unique`/`@Share` |
@@ -2068,6 +2073,7 @@ coorc config list|get|set
 | `E2059` | `AnnotationProcessor.process` 参数不是单个 `Description` |
 | `E2060` | AnnotationProcessor 契约错误：缺少/重复 `process`、缺少 `override`、非 annotation 实现者，或 class/interface/enumerate 实现 `AnnotationProcessor` |
 | `E2061` | 仍在使用已删除的 `@Processor` 方法注解（迁移错误） |
+| `E2062` | `line()` 需要文件字符串和行号 |
 | `E2063` | `@Proxy` handler/trap 非法、缺少 trap 或策略非法；`@Destructure`/`@Construct` 钩子签名非法 |
 | `E2064` | `@Test` 不是零参 void 函数，或测试/断言参数错误 |
 | `E2065` | `@Unique/@Share` 同时使用或用于非 class/pointer 类型 |
@@ -2082,6 +2088,7 @@ coorc config list|get|set
 | `E2075` | `@Invocation` handler 未实现 `InvocationHandler` |
 | `E2076` | `@Constructure` 字面量无匹配或歧义构造器；也用于文档注释标签非法/重复 |
 | `E2077` | `match` 未穷尽（缺枚举变体/布尔值，或非枚举标量缺 `_`）、值类型不支持、模式与值类型不符、范围模式不是整数/字符、绑定或 `|` 用法非法 |
+| `E2079` | Lambda/函数值目标错误：缺少或不兼容的函数目标、参数个数不匹配、捕获 lambda 转函数指针、泛型 lambda 参数个数不匹配，或泛型 lambda 被当作多态一等值 |
 | `E2087` | lambda 捕获非法：未知名字、重复捕获、默认捕获位置/重复、混用默认模式、显式列表下使用未列出外层变量、未写 `[this]` 却隐式使用 `this` |
 | `E2088` | 对显式按值 lambda 捕获赋值或 `++`/`--`（v0 只读） |
 | `E2090` | Thread/ScopedThread 规则：入口调用/签名错误、按引用或捕获 `this`、调用期借用的函数值、拷贝/赋值线程值、`hardwareConcurrency()` 带参数 |
