@@ -1289,13 +1289,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **298 项**（1 个单元测试 + 297 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **305 项**（1 个单元测试 + 304 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 298 | 298 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 298 | 298 | 全量，`ctest -j 8` |
-| macOS | 预期 298 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 305 | 305 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 305 | 305 | 全量，`ctest -j 8` |
+| macOS | 预期 305 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2087,6 +2087,7 @@ coorc config list|get|set
 | `E2075` | `@Invocation` handler 未实现 `InvocationHandler` |
 | `E2076` | `@Constructure` 字面量无匹配或歧义构造器；也用于文档注释标签非法/重复 |
 | `E2077` | `match` 未穷尽（缺枚举变体/布尔值，或非枚举标量缺 `_`）、值类型不支持、模式与值类型不符、范围模式不是整数/字符、绑定或 `|` 用法非法 |
+| `E2078` | `@Native` ABI 类型不支持：128 位值、指针/回调/enum，或 native 签名中的 class 值（没有可移植的 128 位 C ABI 类型） |
 | `E2079` | Lambda/函数值目标错误：缺少或不兼容的函数目标、参数个数不匹配、捕获 lambda 转函数指针、泛型 lambda 参数个数不匹配，或泛型 lambda 被当作多态一等值 |
 | `E2087` | lambda 捕获非法：未知名字、重复捕获、默认捕获位置/重复、混用默认模式、显式列表下使用未列出外层变量、未写 `[this]` 却隐式使用 `this` |
 | `E2088` | 对显式按值 lambda 捕获赋值或 `++`/`--`（v0 只读） |
@@ -2143,6 +2144,7 @@ coorc config list|get|set
 | Runtime/Enum 保留表 / 注解注释物化 | ✅ | `kRetainedAnnotations` / `k<Enum>Variants`；Invocation hook P4 |
 | `integer` `@Length` 8/16/32/64/128 + `@Signed/@Unsigned` | ✅ | 128 位用 `coord_rt::UInt128` |
 | `fix` + `@Power`/`@Radix`/`@Length` | ✅ | 静态 8/16/32/64/128 位 raw 的字面量、打印、比较、同形状复制与目标注解转换、`+ - * / %`、一元 `-`、`++/--`、位运算/移位、长度结果加宽与溢出检查；`@Length(128)` 的字面量/算术与可移植 128/256 位中间值已实现；静态 `@Power` scale 超出有符号 64 位 raw（`E2102`）与未注解目标的跨 radix 复制（`E2109`）仍拒绝 |
+| `@Length(128)` 跨模块/跨包 ABI | ✅ | `.coox` writer/reader 保留函数、字段、参数、返回值和容器元素上的 `@Length/@Radix/@Power`；函数/字段/容器/Map round-trip 与同名不同 shape 重载均有测试（`abi128_modules`、`abi128_packages`、`abi128_coox`）。`@Native` 的 128 位签名报 `E2078`，因为没有可移植的 128 位 C ABI 类型。 |
 | `Result` / `Expect` | ✅ | 类型实参校验、独立类型、消费检查 |
 | 注解处理器、`line`、proxy、反射五层 | ✅/🚧 | `AnnotationProcessor.process` + `line`、proxy class/annotation/runtime、`@Invocation`、`Reflector` 已可用；完整 descriptor API/运行期反射仍推进 |
 | `.coox`、多模块链接、标准库 | 🚧 | 相对 import、工程目录、`.coox`、outline/hint 与容器可用；bootstrap 只加载 `annotations.coo`、`lambda.coo` 与 `utility.coo`，标准库其余设计尚不可 import |
@@ -2182,9 +2184,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 298 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 305 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **298 项**，且均 **298/298 通过**；macOS 注册同一套 298 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **305 项**，且均 **305/305 通过**；macOS 注册同一套 305 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 

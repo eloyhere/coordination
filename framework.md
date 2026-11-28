@@ -1289,13 +1289,13 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **298 tests** (1 unit test plus 297 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **305 tests** (1 unit test plus 304 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 298 | 298 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 298 | 298 | full suite, `ctest -j 8` |
-| macOS | 298 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 305 | 305 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 305 | 305 | full suite, `ctest -j 8` |
+| macOS | 305 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
@@ -2127,6 +2127,7 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2075` | `@Invocation` handler does not implement `InvocationHandler` |
 | `E2076` | No matching or ambiguous `@Constructure` constructor for a typed/named literal; also used for illegal/duplicate documentation tags |
 | `E2077` | `match` is not exhaustive (missing enum variant/boolean value, or no `_` for another scalar), the value type is unsupported, a pattern does not fit the value, a range is not on integer/character, or a binding/or-pattern is illegal |
+| `E2078` | `@Native` ABI type unsupported: 128-bit value, pointer/callback/enum, or class value in a native signature (no portable 128-bit C ABI type) |
 | `E2079` | Lambda/function-value target error: missing or incompatible function target, parameter arity mismatch, capturing lambda to function pointer, generic-lambda arity mismatch, or a generic lambda used as a polymorphic first-class value |
 | `E2087` | Invalid lambda capture: unknown identifier, duplicate capture, misplaced/repeated default capture, mixed default mode, unlisted outer name with an explicit list, implicit `this` without `[this]` |
 | `E2088` | Assignment or `++`/`--` to an explicit by-value lambda capture (read-only in v0) |
@@ -2183,6 +2184,7 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | Runtime/Enum retention tables / annotation comments | ✅ | `kRetainedAnnotations` / `k<Enum>Variants`; Invocation hooks P4 |
 | `integer` `@Length` 8/16/32/64/128 + `@Signed/@Unsigned` | ✅ | 128-bit via `coord_rt::UInt128` |
 | `fix` + `@Power`/`@Radix`/`@Length` | ✅ | Static 8/16/32/64/128-bit raw literals, print, comparisons, same-shape copies and target-annotation conversions, `+ - * / %`, unary `-`, `++/--`, bitwise/shift, length-result widening and overflow checks; `@Length(128)` literals/arithmetic with portable 128/256-bit intermediates are implemented, while a static `@Power` scale beyond a signed 64-bit raw (`E2102`) and implicit cross-radix copies without an annotated target (`E2109`) remain rejected |
+| `@Length(128)` cross-module/package ABI | ✅ | `.coox` writer/reader preserve `@Length/@Radix/@Power` on functions, fields, parameters, returns and container elements; function/field/container/Map round-trips and same-name different-shape overloads are tested (`abi128_modules`, `abi128_packages`, `abi128_coox`). Native 128-bit signatures are rejected (`E2078`) because there is no portable 128-bit C ABI type. |
 | `Result` / `Expect` | ✅ | Type-argument validation, distinct type, consumption checks |
 | Annotation processors, `line`, proxy, five reflection layers | ✅/🚧 | `AnnotationProcessor.process` + `line`, proxy class/annotation/runtime, `@Invocation`, `Reflector` work; full descriptor/runtime reflection continues |
 | `.coox`, multi-module linking, standard library | 🚧 | Relative imports, project dirs, `.coox`, outline/hint and containers work; only `annotations.coo`, `lambda.coo` and `utility.coo` are loaded by the bootstrap, while the rest of the standard-library design is not importable yet |
@@ -2222,9 +2224,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 298-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 305-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **298 tests** and passes **298/298** on both; macOS registers the same 298 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **305 tests** and passes **305/305** on both; macOS registers the same 305 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 
