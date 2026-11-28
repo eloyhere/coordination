@@ -119,7 +119,7 @@ ctest --test-dir out/build/linux-release --output-on-failure
 | Linux（WSL Ubuntu 26.04，g++ 15.2） | 281 | 281 | 全量，`ctest -j 8` |
 | macOS | 预期 281 | 未运行 | 同一注册；本环境无 macOS |
 
-目前没有 Windows 专属或 POSIX 专属 e2e。宿主差异（可执行后缀、CRLF 输出、`file://` 路径）由脚本归一化吸收而不是跳过测试；将来若有平台专属测试，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+目前没有 Windows 专属或 POSIX 专属 e2e。宿主差异（可执行后缀、CRLF 输出、`file://` 路径）由脚本归一化吸收而不是跳过测试；将来若有平台专属测试，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。仓库已加入 GitHub Actions 工作流 `.github/workflows/ci.yml`，在 `ubuntu-latest` 与 `windows-latest` 上 configure/build/ctest；本环境尚未实际执行该工作流。
 
 - Windows 使用 `windows-base` 派生 preset（Ninja + cl）；Linux/macOS 使用 `linux-release`/`macos-release`/`linux-debug`。
 - `ctest` 在所有平台注册 **281 项**（1 个单元测试 + 280 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。

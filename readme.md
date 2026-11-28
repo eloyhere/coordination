@@ -119,7 +119,7 @@ Test status by OS:
 | Linux (WSL Ubuntu 26.04, g++ 15.2) | 281 | 281 | full suite, `ctest -j 8` |
 | macOS | 281 expected | not run | same registration; no macOS host here |
 
-There are no Windows-only or POSIX-only e2e tests at present. The scripts absorb the host differences (executable suffix, CRLF output, `file://` paths) instead of skipping tests; a future OS-bound test must use its own commented `if(WIN32)`/`if(UNIX)` guard.
+There are no Windows-only or POSIX-only e2e tests at present. The scripts absorb the host differences (executable suffix, CRLF output, `file://` paths) instead of skipping tests; a future OS-bound test must use its own commented `if(WIN32)`/`if(UNIX)` guard. A GitHub Actions workflow (`.github/workflows/ci.yml`) configures, builds and runs the same suite on `ubuntu-latest` and `windows-latest`; it is committed but has not been executed in this environment.
 
 - Windows uses presets derived from `windows-base` (Ninja + cl); Linux/macOS use `linux-release`/`macos-release`/`linux-debug`.
 - `ctest` registers **281 tests** on every platform (1 unit test plus 280 e2e); the registration has no blanket compiler guard. `coord_e2e_packages` needs neither a host C++ compiler nor network, while `coord_e2e_packages_build` and the other e2e tests need a working host C++ toolchain. The native bridge slice adds `coord_e2e_native_config`, `coord_e2e_native_annotations`, `coord_e2e_native_c_functions`, `coord_e2e_native_cpp_class`, `coord_e2e_native_cross` and `coord_e2e_native_unsafe`.
