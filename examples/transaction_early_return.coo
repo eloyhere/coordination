@@ -1,0 +1,46 @@
+// Falling off the end of a @Transaction block commits; any early return exits
+// through the RAII guard and rolls back.
+
+class TransactionLog implements TransactionProtocol {
+public:
+    string name;
+
+    TransactionLog(string label) {
+        name = label;
+    }
+
+    override void begin() {
+        print("begin " + name);
+    }
+
+    override void commit() {
+        print("commit " + name);
+    }
+
+    override void rollback() {
+        print("rollback " + name);
+    }
+}
+
+integer earlyExit() {
+    TransactionLog tx = TransactionLog("early");
+    @Transaction(tx) {
+        print("early work");
+        return 7;
+    }
+    return 0;
+}
+
+integer normalExit() {
+    TransactionLog tx = TransactionLog("normal");
+    @Transaction(tx) {
+        print("normal work");
+    }
+    return 3;
+}
+
+integer main() {
+    print(earlyExit());
+    print(normalExit());
+    return 0;
+}

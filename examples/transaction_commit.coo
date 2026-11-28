@@ -1,0 +1,59 @@
+// @Transaction(tx) calls tx.begin() on entry and tx.commit() when the block
+// completes normally. The transaction object is a protocol implementation; it
+// can be a plain value, an interface reference or a field.
+
+class TransactionLog implements TransactionProtocol {
+public:
+    string name;
+
+    TransactionLog() {
+        name = "method";
+    }
+
+    TransactionLog(string label) {
+        name = label;
+    }
+
+    override void begin() {
+        print("begin " + name);
+    }
+
+    override void commit() {
+        print("commit " + name);
+    }
+
+    override void rollback() {
+        print("rollback " + name);
+    }
+}
+
+void run(TransactionProtocol& tx) {
+    @Transaction(tx) {
+        print("protocol work");
+    }
+}
+
+class Order {
+public:
+    TransactionLog tx;
+
+    void place() {
+        @Transaction(tx) {
+            print("method work");
+        }
+    }
+}
+
+integer main() {
+    TransactionLog direct = TransactionLog("direct");
+    @Transaction(direct) {
+        print("direct work");
+    }
+
+    run(direct);
+
+    Order order = Order();
+    order.place();
+    print("done");
+    return 0;
+}

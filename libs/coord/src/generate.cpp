@@ -3230,6 +3230,24 @@ void print(const Fix<Power, Radix, Length>& value) {
   out_ << "};\n";
   out_ << "template <class T>\n";
   out_ << "using Expect = Result<T>;\n";
+  out_ << "// RAII guard for `@Transaction(tx)`: begin() runs in the constructor,\n";
+  out_ << "// commit() disarms and commits on normal completion, and the\n";
+  out_ << "// destructor rolls back on every early exit (return, @Result/@Expect\n";
+  out_ << "// error bubble). No exceptions and no runtime name lookup.\n";
+  out_ << "template <class Tx>\n";
+  out_ << "struct TransactionGuard {\n";
+  out_ << "  Tx& tx;\n";
+  out_ << "  bool active = true;\n";
+  out_ << "  explicit TransactionGuard(Tx& value) : tx(value) { tx.begin(); }\n";
+  out_ << "  ~TransactionGuard() { if (active) tx.rollback(); }\n";
+  out_ << "  TransactionGuard(const TransactionGuard&) = delete;\n";
+  out_ << "  TransactionGuard& operator=(const TransactionGuard&) = delete;\n";
+  out_ << "  void commit() {\n";
+  out_ << "    if (!active) return;\n";
+  out_ << "    active = false;\n";
+  out_ << "    tx.commit();\n";
+  out_ << "  }\n";
+  out_ << "};\n";
   out_ << "#if defined(_WIN32)\n";
   out_ << "inline std::wstring utf8ToWide(const std::string& text) {\n";
   out_ << "  if (text.empty()) return std::wstring();\n";
@@ -4914,6 +4932,22 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
           stmt->lockMode == Stmt::LockMode::Exclusive) {
         emitLockGuard(stmt->lockMutex.get());
       }
+      std::string transactionGuard;
+      for (const AnnotationUse& use : stmt->annotations) {
+        if (use.name != "Transaction" || use.args.size() != 1 ||
+            use.args[0] == nullptr ||
+            use.args[0]->resolvedType == nullptr) {
+          continue;
+        }
+        transactionGuard = "__tx" + std::to_string(tempCounter_++);
+        indent();
+        out_ << "coord_rt::TransactionGuard<"
+             << cppTypeName(use.args[0]->resolvedType) << "> "
+             << transactionGuard << '(';
+        emitExpr(use.args[0].get());
+        out_ << ");\n";
+        break;
+      }
       std::vector<std::pair<std::string, std::string>> savedCaptures;
       for (const Stmt::LockCaptureSpec& capture : stmt->lockCaptures) {
         if (capture.kind != Stmt::LockCaptureKind::Value) {
@@ -4937,6 +4971,10 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
         } else {
           valueCaptures_[entry.first] = entry.second;
         }
+      }
+      if (!transactionGuard.empty()) {
+        indent();
+        out_ << transactionGuard << ".commit();\n";
       }
       --depth_;
       line("}");

@@ -7967,6 +7967,127 @@ void Checker::validateLockBlock(Stmt* stmt) {
   lockBlocks_.push_back(std::move(context));
 }
 
+bool Checker::isTransactionBlock(const Stmt* stmt) {
+  if (stmt == nullptr) {
+    return false;
+  }
+  return std::any_of(stmt->annotations.begin(), stmt->annotations.end(),
+                     [](const AnnotationUse& use) {
+                       return use.name == "Transaction";
+                     });
+}
+
+bool Checker::implementsTransactionProtocol(const Type* type) {
+  std::set<const Type*> visited;
+  std::vector<const Type*> pending;
+  if (type != nullptr) {
+    pending.push_back(type);
+  }
+  while (!pending.empty()) {
+    const Type* current = pending.back();
+    pending.pop_back();
+    if (current == nullptr || !visited.insert(current).second) {
+      continue;
+    }
+    if (current->kind == TypeKind::Interface &&
+        current->name == "TransactionProtocol") {
+      return true;
+    }
+    for (const Type* iface : current->interfaces) {
+      pending.push_back(iface);
+    }
+    if (current->base != nullptr) {
+      pending.push_back(current->base);
+    }
+  }
+  return false;
+}
+
+void Checker::validateTransactionBlock(Stmt* stmt) {
+  const AnnotationUse* transaction = nullptr;
+  for (const AnnotationUse& use : stmt->annotations) {
+    if (use.name == "Transaction") {
+      transaction = &use;
+      break;
+    }
+  }
+  if (transaction == nullptr) {
+    return;
+  }
+  if (stmt->blockRetention != BlockRetention::None) {
+    diagnostics_.error(
+        transaction->span, "E2122",
+        "@Transaction cannot be combined with @Retention on the same block");
+    return;
+  }
+  if (!transactionBlocks_.empty()) {
+    diagnostics_.error(transaction->span, "E2121",
+                       "nested @Transaction blocks are not supported");
+  }
+  if (transaction->args.size() != 1 || transaction->args[0] == nullptr) {
+    diagnostics_.error(
+        transaction->span, "E2122",
+        "@Transaction requires exactly one transaction object argument");
+    return;
+  }
+  Expr* target = transaction->args[0].get();
+  if (target->kind != ExprKind::Name && target->kind != ExprKind::Member) {
+    diagnostics_.error(
+        target->span, "E2122",
+        "@Transaction requires a named transaction object, not a temporary "
+        "expression");
+    return;
+  }
+  Type* type = checkExpr(target);
+  if (type == nullptr || type->kind == TypeKind::Error) {
+    return;
+  }
+  if (type->kind != TypeKind::Class && type->kind != TypeKind::Interface) {
+    diagnostics_.error(target->span, "E2120",
+                       "@Transaction object must be a class or interface "
+                       "implementing TransactionProtocol");
+    return;
+  }
+  if (!implementsTransactionProtocol(type)) {
+    diagnostics_.error(target->span, "E2120",
+                       "@Transaction object type '" + type->name +
+                           "' does not implement TransactionProtocol");
+    return;
+  }
+  if (target->kind == ExprKind::Name) {
+    Variable* variable = lookupVariable(target->name);
+    if (variable == nullptr) {
+      return;
+    }
+    if (variable->isConst) {
+      diagnostics_.error(target->span, "E2122",
+                         "@Transaction object '" + target->name +
+                             "' is const; begin/commit/rollback mutate it");
+      return;
+    }
+    if (variable->isUnique || variable->isShare || variable->isWeak) {
+      diagnostics_.error(
+          target->span, "E2122",
+          "@Transaction requires a plain transaction object value or "
+          "reference, not @Unique/@Share/@Weak");
+      return;
+    }
+    if (currentFunction_ != nullptr) {
+      for (const Param& param : currentFunction_->params) {
+        if (param.name != target->name || param.type == nullptr) {
+          continue;
+        }
+        if (param.type->kind == TypeExprKind::Ref && param.type->constRef) {
+          diagnostics_.error(target->span, "E2122",
+                             "@Transaction requires a mutable reference to '" +
+                                 target->name + "'");
+        }
+        break;
+      }
+    }
+  }
+}
+
 void Checker::checkLockWrite(Expr* target, Span span) {
   if (lockBlocks_.empty() || target == nullptr) {
     return;
@@ -8095,6 +8216,11 @@ void Checker::checkStmt(Stmt* stmt) {
       if (stmt->hasLock) {
         validateLockBlock(stmt);
       }
+      validateTransactionBlock(stmt);
+      const bool transactionBlock = isTransactionBlock(stmt);
+      if (transactionBlock) {
+        transactionBlocks_.push_back(stmt);
+      }
       const bool savedBlockUnsafe = unsafeScope_;
       if (stmt->unsafeBlock) {
         unsafeScope_ = true;
@@ -8103,6 +8229,9 @@ void Checker::checkStmt(Stmt* stmt) {
       }
       checkBlock(stmt);
       unsafeScope_ = savedBlockUnsafe;
+      if (transactionBlock) {
+        transactionBlocks_.pop_back();
+      }
       if (stmt->hasLock && !lockBlocks_.empty()) {
         lockBlocks_.pop_back();
       }

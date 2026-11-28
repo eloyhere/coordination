@@ -1,0 +1,19 @@
+// Nested @Transaction blocks are not supported: transaction boundaries must
+// stay explicit instead of being composed implicitly.
+
+class TransactionLog implements TransactionProtocol {
+public:
+    override void begin() {}
+    override void commit() {}
+    override void rollback() {}
+}
+
+integer main() {
+    TransactionLog tx = TransactionLog();
+    @Transaction(tx) {
+        @Transaction(tx) {
+            print("never");
+        }
+    }
+    return 0;
+}

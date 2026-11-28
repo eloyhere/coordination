@@ -1953,6 +1953,17 @@ StmtPtr Parser::parseStatement() {
       peek(1).text == "Lock") {
     return parseLockBlock();
   }
+  if (check(TokKind::At) && peek(1).kind == TokKind::Identifier &&
+      peek(1).text == "Transaction") {
+    std::vector<AnnotationUse> annotations = parseAnnotations();
+    if (!check(TokKind::LBrace)) {
+      error(current(), "@Transaction must be followed by a block");
+      return nullptr;
+    }
+    StmtPtr block = parseBlock();
+    block->annotations = std::move(annotations);
+    return block;
+  }
   if (check(TokKind::LBrace)) {
     if (looksLikeDestructure()) {
       return parseDestructure();

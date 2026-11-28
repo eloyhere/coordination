@@ -1,0 +1,65 @@
+// A @Result/@Expect error bubbles out of a @Transaction block as an early
+// return, so the RAII guard rolls back: both an explicit `return error(...)`
+// and a statement-level automatic bubble.
+
+class TransactionLog implements TransactionProtocol {
+public:
+    string name;
+
+    TransactionLog(string label) {
+        name = label;
+    }
+
+    override void begin() {
+        print("begin " + name);
+    }
+
+    override void commit() {
+        print("commit " + name);
+    }
+
+    override void rollback() {
+        print("rollback " + name);
+    }
+}
+
+@Result<integer>
+integer charge(boolean fail) {
+    if (fail) {
+        return error("payment declined");
+    }
+    return 1;
+}
+
+@Result<integer>
+integer placeOrder(boolean fail) {
+    TransactionLog tx = TransactionLog("order");
+    @Transaction(tx) {
+        print("order work");
+        charge(fail);
+        print("order checked");
+    }
+    print("order committed");
+    return 0;
+}
+
+@Result<integer>
+integer refundAttempt() {
+    TransactionLog tx = TransactionLog("refund");
+    @Transaction(tx) {
+        print("refund work");
+        return error("refund rejected");
+    }
+    return 0;
+}
+
+@Result<integer>
+integer main() {
+    placeOrder(false);
+    if (refundAttempt().isErr()) {
+        print("refund handled");
+    }
+    placeOrder(true);
+    print("unreachable");
+    return 0;
+}

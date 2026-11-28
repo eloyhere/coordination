@@ -404,6 +404,13 @@ private:
   [[nodiscard]] const LockCaptureInfo* findLockCapture(
       const std::string& name) const;
 
+  /// @Transaction blocks currently being checked; nesting is rejected but the
+  /// stack is still maintained so the block body is checked normally.
+  std::vector<const Stmt*> transactionBlocks_;
+  void validateTransactionBlock(Stmt* stmt);
+  [[nodiscard]] static bool implementsTransactionProtocol(const Type* type);
+  [[nodiscard]] static bool isTransactionBlock(const Stmt* stmt);
+
   /// Exhaustiveness bookkeeping for one match statement.
   struct MatchCoverage {
     std::set<std::string> variants;

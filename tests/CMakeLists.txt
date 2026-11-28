@@ -2056,3 +2056,45 @@ add_test(NAME coord_e2e_numeric_method_receiver_error
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_method_receiver_error
     -DEXPECT_SUBSTRING=E2004
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_transaction_commit
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/transaction_commit.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_commit
+    -DEXPECTED="begin direct|direct work|commit direct|begin direct|protocol work|commit direct|begin method|method work|commit method|done"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_transaction_rollback
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/transaction_rollback.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_rollback
+    -DEXPECTED="begin order|order work|order checked|commit order|order committed|begin refund|refund work|rollback refund|refund handled|begin order|order work|rollback order"
+    -DEXPECTED_EXIT=1
+    -DEXPECT_STDERR=payment declined
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_transaction_early_return
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/transaction_early_return.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_early_return
+    -DEXPECTED="begin early|early work|rollback early|7|begin normal|normal work|commit normal|3"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_transaction_not_protocol_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/transaction_not_protocol_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_not_protocol_error
+    -DEXPECT_SUBSTRING=E2120
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_transaction_nested_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/transaction_nested_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_nested_error
+    -DEXPECT_SUBSTRING=E2121
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)

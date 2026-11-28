@@ -341,6 +341,29 @@ annotation Unsafe {}
 annotation Safe {}
 
 // ---------------------------------------------------------------------------
+// Transaction
+// ---------------------------------------------------------------------------
+
+/// Transactional scope protocol. A `@Transaction(tx)` block requires its
+/// argument to implement this interface.
+interface TransactionProtocol {
+    void begin();
+    void commit();
+    void rollback();
+}
+
+/// Transactional statement block: `@Transaction(tx) { ... }`.
+///
+/// `tx` must be a mutable plain value or reference whose type implements
+/// `TransactionProtocol`; `begin()` runs on entry and `commit()` runs when the
+/// block completes normally. Every early exit, including the automatic
+/// `@Result`/`@Expect` error bubble, runs `rollback()` through an RAII guard.
+/// Nested `@Transaction` blocks are rejected. This slice lowers blocks only;
+/// applying @Transaction to a function, method or class is a target error.
+@Target(block)
+annotation Transaction {}
+
+// ---------------------------------------------------------------------------
 // Native
 // ---------------------------------------------------------------------------
 

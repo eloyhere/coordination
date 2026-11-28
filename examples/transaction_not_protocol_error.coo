@@ -1,0 +1,17 @@
+// The transaction object must implement TransactionProtocol. Matching method
+// names alone are not enough, and the error names the offending type.
+
+class NotATransaction {
+public:
+    void begin() {}
+    void commit() {}
+    void rollback() {}
+}
+
+integer main() {
+    NotATransaction tx = NotATransaction();
+    @Transaction(tx) {
+        print("never");
+    }
+    return 0;
+}
