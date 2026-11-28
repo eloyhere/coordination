@@ -285,8 +285,8 @@ object-literal   = "{", [ object-field, { ",", object-field } ], "}" ;
 object-field     = identifier, ":", expression
                  | identifier ;
 
-lambda-expression = [ capture-list ], "(", params, ")", ":", type,
-                    "->", ( expression | block ) ;
+lambda-expression = [ capture-list ], [ generic-params ], "(", params, ")",
+                    ":", type, "->", ( expression | block ) ;
 capture-list     = "[", [ capture, { ",", capture } ], "]" ;
 capture          = identifier | "&", identifier | "=" | "&" | "this" ;
 

@@ -453,7 +453,7 @@ integer main() {
 
 #### 4.3.2 Lambda 与函数值
 
-Lambda 是**函数值**。规范类型是函数类型 `(A, B) -> R`；设计中没有具名接口对象作为 lambda 目标。callable interface 在 Lambda 模块落地后只暴露一个 `operator()`，通过该 operator 使用（🚧）。
+Lambda 是**函数值**。规范类型是函数类型 `(A, B) -> R`；callable interface 只暴露一个 `operator()`，是同一函数值的具名视图，通过该 operator 使用。
 
 ```coo
 integer n = 1;
@@ -470,10 +470,11 @@ integer n = 1;
 完整形式：
 
 ```text
-[ capture-list ]? ( parameters ): return-type -> ( expression | { statements } )
+[ capture-list ]? < type-parameters >? ( parameters ): return-type -> ( expression | { statements } )
 ```
 
-- **目标类型**：函数类型 `(A) -> R`（或 `(A, B) -> R`）；方法引用也产生函数值。设计中没有接口对象目标类型。
+- **目标类型**：函数类型 `(A) -> R`（或 `(A, B) -> R`）；方法引用也产生函数值。恰好一个抽象 `operator()` 的 callable interface 是同一函数值的具名视图。
+- **泛型 lambda**：`[]<T>(T value): T -> value`、`[captures]<T extends Bound>(...)` 是匿名泛型函数；直接调用从实参推导，或由目标函数类型特化，每次使用单独单态化。捕获字段保持具体类型；裸泛型 lambda 不能作为多态一等值存储（`E2123`/`E2124`/`E2125`）。
 - **省略捕获**：被引用的外层局部变量按值复制；副本在 lambda 内可变，原变量不变；`this` 按指针复制。
 - **显式捕获**：`[]`、`[=]`、`[&]`、`[x]`/`[&x]`、`[this]`、`[=, &x]`/`[&, x]`，规则同 C++；显式按值捕获只读（`E2088`），捕获列表校验（`E2087`）。
 - **按引用捕获**不得逃逸声明它的 Scope：返回、存入字段/容器或赋给外层变量报 `E2039`。
@@ -481,9 +482,9 @@ integer n = 1;
 - **方法引用**：`Type::staticMethod` 产生函数值；`object::method` 产生绑定接收者的函数值，接收者遵循按引用逃逸规则；未绑定 `Type::method` 产生 receiver-first 函数值 `(T, A...) -> R`，`f(obj, args...)` 把 receiver 作为第一个参数。未绑定引用的 receiver 是值参数；需要观察原接收者修改时使用绑定引用。
 - **遮蔽**：lambda 参数可以遮蔽外层局部变量/参数（`W0004`）；外层名字在 lambda 内不可见。
 - **返回**：块体用 `return`；表达式体自动返回；必须与声明的函数返回类型兼容。
-- **Callable interfaces**：Lambda 模块实现时使用单个 `operator()` 方法；callable interface 不通过注解标记或发现。
+- **Callable interfaces**：恰好一个抽象 `operator()` 的 interface 结构上就是 lambda 目标，通过 `operator()` 使用；不需要注解标记。default 方法允许，且不计入抽象方法数。
 
-状态：**✅/🚧**。已支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定/未绑定方法引用、callable interface `operator()` lowering 与无捕获函数指针 thunk。仍待：泛型 lambda、名义实现 callable interface 的 class 值、通过函数值调用 default 方法、完整跨线程/借用闭包分析。
+状态：**✅/🚧**。已支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定/未绑定方法引用、callable interface `operator()` lowering、无捕获函数指针 thunk，以及泛型 lambda（推导、约束、目标特化、`E2123`–`E2125`）。仍待：名义实现 callable interface 的 class 值、通过函数值调用 default 方法、完整跨线程/借用闭包分析。
 
 #### 4.3.3 控制流与模式匹配
 
@@ -1288,13 +1289,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **274 项**（1 个单元测试 + 273 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **281 项**（1 个单元测试 + 280 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 274 | 274 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 274 | 274 | 全量，`ctest -j 8` |
-| macOS | 预期 274 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 281 | 281 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 281 | 281 | 全量，`ctest -j 8` |
+| macOS | 预期 281 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2060,6 +2061,9 @@ coorc config list|get|set
 | `E2120` | `@Transaction(tx)` 的 class/interface 未名义实现 `TransactionProtocol` |
 | `E2121` | 嵌套 `@Transaction`，或 transaction 块叠加 `@Retention` |
 | `E2122` | transaction 接收者非法：非具名/const/const&/`@Unique`/`@Share`/`@Weak` 或参数个数错误 |
+| `E2123` | 泛型 lambda 类型参数无法推导（直接调用/目标只能部分确定，或存在未使用类型参数） |
+| `E2124` | 泛型 lambda 约束失败 |
+| `E2125` | 泛型 lambda 被当作多态一等值存储/使用，而不是直接调用或特化为具体函数类型 |
 | `E2058` | `AnnotationProcessor.process` 返回类型不是 void |
 | `E2059` | `AnnotationProcessor.process` 参数不是单个 `Description` |
 | `E2060` | AnnotationProcessor 契约错误：缺少/重复 `process`、缺少 `override`、非 annotation 实现者，或 class/interface/enumerate 实现 `AnnotationProcessor` |
@@ -2171,9 +2175,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 274 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 281 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **274 项**，且均 **274/274 通过**；macOS 注册同一套 274 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **281 项**，且均 **281/281 通过**；macOS 注册同一套 281 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 

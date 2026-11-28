@@ -450,7 +450,7 @@ integer main() {
 
 #### 4.3.2 Lambda and Function Values
 
-Lambdas are **function values**. The canonical type is the function type `(A, B) -> R`; no nominal interface-object target is part of the design. A callable interface, once the Lambda module lands, exposes exactly one `operator()` and is used through that operator (🚧).
+Lambdas are **function values**. The canonical type is the function type `(A, B) -> R`; a callable interface exposes exactly one `operator()` and is a nominal view used through that operator.
 
 ```coo
 integer n = 1;
@@ -467,10 +467,11 @@ integer n = 1;
 Full form:
 
 ```text
-[ capture-list ]? ( parameters ): return-type -> ( expression | { statements } )
+[ capture-list ]? < type-parameters >? ( parameters ): return-type -> ( expression | { statements } )
 ```
 
-- **Target type**: a function type `(A) -> R` (or `(A, B) -> R`); method references also produce function values. Interfaces are not callable targets in the design.
+- **Target type**: a function type `(A) -> R` (or `(A, B) -> R`); method references also produce function values. A callable interface with exactly one abstract `operator()` is the nominal view of the same function value.
+- **Generic lambdas**: `[]<T>(T value): T -> value` and `[captures]<T extends Bound>(...)` are anonymous generic functions. Type arguments are inferred from a direct call or specialized by the target function type; each use is monomorphized. Captures keep concrete types, and a bare generic lambda cannot be stored as a polymorphic first-class value (`E2123`/`E2124`/`E2125`).
 - **Omitted captures**: referenced outer locals are copied by value; the copy is mutable inside the lambda and the original is unchanged. `this` is copied as a pointer.
 - **Explicit captures**: `[]`, `[=]`, `[&]`, `[x]`/`[&x]`, `[this]`, `[=, &x]`/`[&, x]` with C++ rules; explicit by-value captures are read-only (`E2088`), explicit captures are validated (`E2087`).
 - **By-reference captures** must not escape the declaring Scope: returning, storing in fields/containers or assigning to an outer-scope variable reports `E2039`.
@@ -478,9 +479,9 @@ Full form:
 - **Method references**: `Type::staticMethod` produces a function value; `object::method` produces a bound function value whose receiver follows the by-reference escape rules; unbound `Type::method` produces a receiver-first function value `(T, A...) -> R` and `f(obj, args...)` passes the receiver as the first argument. The receiver is a value parameter for unbound references; use a bound reference when mutation of the original receiver must be observed.
 - **Shadowing**: lambda parameters may shadow outer locals/parameters (`W0004`); the outer name is invisible inside the lambda.
 - **Return**: block bodies use `return`; expression bodies return automatically; both must match the declared function result type.
-- **Callable interfaces**: the design uses a single `operator()` method when the Lambda module is implemented; callable interfaces are not marked or discovered by an annotation.
+- **Callable interfaces**: an interface with exactly one abstract `operator()` is structurally a lambda target and is used through `operator()`; no annotation marks it. Default methods are allowed and do not count as abstract.
 
-Status: **✅/🚧**. Function-type targets, expression/block bodies, capture lists/validation (`E2087`/`E2088`), by-reference escape checks (`E2039`), assignment/arguments/returns, static/bound/unbound method references, callable-interface `operator()` lowering, and capture-free function-pointer thunks are implemented. Remaining: generic lambdas, class values that nominally implement a callable interface, default-method calls through a function value, and the full cross-thread/borrow closure analysis.
+Status: **✅/🚧**. Function-type targets, expression/block bodies, capture lists/validation (`E2087`/`E2088`), by-reference escape checks (`E2039`), assignment/arguments/returns, static/bound/unbound method references, callable-interface `operator()` lowering, capture-free function-pointer thunks, and generic lambdas (inference, constraints, target specialization, `E2123`–`E2125`) are implemented. Remaining: class values that nominally implement a callable interface, default-method calls through a function value, and the full cross-thread/borrow closure analysis.
 
 #### 4.3.3 Control Flow and Pattern Matching
 
@@ -1288,13 +1289,13 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **274 tests** (1 unit test plus 273 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **281 tests** (1 unit test plus 280 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 274 | 274 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 274 | 274 | full suite, `ctest -j 8` |
-| macOS | 274 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 281 | 281 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 281 | 281 | full suite, `ctest -j 8` |
+| macOS | 281 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
@@ -2100,6 +2101,9 @@ Generated C++ uses standard C++20 plus a conditional `<windows.h>`; platform dif
 | `E2120` | `@Transaction(tx)` where `tx`'s class/interface does not nominally implement `TransactionProtocol` |
 | `E2121` | Nested `@Transaction`, or a transaction block combined with `@Retention` |
 | `E2122` | Invalid transaction receiver: non-named/const/const-ref/`@Unique`/`@Share`/`@Weak` or invalid arity |
+| `E2123` | Generic lambda type arguments cannot be inferred (direct call/target only partially determines them or a type parameter is unused) |
+| `E2124` | Generic lambda constraint failure |
+| `E2125` | Generic lambda stored/used as a polymorphic first-class value instead of being called or specialized to a concrete function type |
 | `E2058` | `AnnotationProcessor.process` does not return void |
 | `E2059` | `AnnotationProcessor.process` does not take a single `Description` |
 | `E2060` | AnnotationProcessor contract: missing/duplicate `process`, missing `override`, a non-annotation implementer, or a class/interface/enumerate implementing `AnnotationProcessor` |
@@ -2211,9 +2215,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 274-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 281-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **274 tests** and passes **274/274** on both; macOS registers the same 274 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **281 tests** and passes **281/281** on both; macOS registers the same 281 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 
