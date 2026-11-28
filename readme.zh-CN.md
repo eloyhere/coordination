@@ -334,7 +334,7 @@ integer main() {
 - Thread v0：内建 move-only `Thread`，由 `() -> void` 入口构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`。入口闭包必须拥有捕获（`[]`、`[=]`、`[x]`、`@Share` 拷贝）；`[&]`、`[&x]`、`[this]` 与调用期借用的函数值报 `E2090`。可 join 的线程必须在析构前 join/detach；共享可变状态不保证无数据竞争，同步原语、scoped thread 与非局部 `Thread` 位置仍属 ⏳。
 - 所有权与 borrow 检查仍是保守子集：`&` 不能返回/存字段/作容器元素；按引用闭包不能返回、存入字段/容器字面量或赋给外层作用域变量（`E2039`），完整跨线程借用与生命周期分析仍待补。函数类型参数按调用期借用处理：返回或存储它们会被拒绝。
 - 别名局部变量声明 `l.Payload p = ...` 有语法歧义，当前只完整支持参数/返回类型位置。
-- 包管理：workspace 只解析不递归安装；无 feature、git 依赖、包签名/信任链；`search` 依赖 `index.toml`。
+- 包管理：workspace 只解析不递归安装；无 feature、git 依赖。包签名/公钥信任链是明确的 v0 非目标（边界是 checksum + TLS + publish token，不实现伪造密码学）。`[trust] require_checksum` 与非 loopback HTTP 拒绝已实现；`search` 依赖 `index.toml`。
 - 交叉编译：native 项目由 `[build].target` + `[toolchain.<target>]` 驱动（程序与 bridge 同一 `cxx`）；外部 target 可用 `--emit-cpp` 做 compile-only。链接外部 target 需要已安装的交叉工具链，MSVC 宿主不能交叉编译，交叉目标不能运行。
 - native bridge 遗留：为其它 target 构建的 object 只能由链接器发现；`--incremental` 不跟踪 `@Native` 声明的头文件（只跟踪源码、清单、objects 与工具链配置）；状态码 → Result proxy 映射、用户 C++ 异常（no-throw 契约未强制）、回调与单文件 `@Native` 仍为 ⏳。
 - 修改头文件后必须清理重建；Windows 上 Ninja 对 MSVC 中文 `showIncludes` 不可靠。

@@ -1914,7 +1914,7 @@ When `health` is absent, `index.toml` is probed; `mirror test` prints reachabili
 - Extraction is bounded by total bytes (512 MiB) and entry count; the archive itself is capped at 1 GiB.
 - Archive SHA-256 is verified before extraction; the lockfile pins checksums. `[trust] require_checksum = true` refuses registry entries without a checksum instead of merely warning.
 - `[trust] allow_insecure_http = false` (default) refuses non-loopback `http://` registry URLs; `file://`, `https://`, `localhost`, `127.0.0.1` and `[::1]` are allowed.
-- HTTP is executed by system `curl`; failures report every mirror attempt. Private registries may receive a Bearer token via `COORD_TOKEN` (`publish`). Package signatures/trust chains remain future work.
+- HTTP is executed by system `curl`; failures report every mirror attempt. Private registries may receive a Bearer token via `COORD_TOKEN` (`publish`). Package signatures/trust chains are explicitly **outside v0**: SHA-256 + TLS + token is the v0 trust boundary, and no fake cryptographic verification is implemented.
 
 ### 8.11 CLI
 
@@ -1940,7 +1940,7 @@ Package commands share: `--manifest <path>`, `--mirror <name|url>`, `--registry 
 
 - Workspace `members` are parsed but not installed recursively;
 - no features/optional-dependency combinations (`--all-optional` is an all-on switch);
-- no git dependencies and no package signatures/trust chain (SHA-256 + TLS + token is the current boundary);
+- no git dependencies; package signatures/trust chains are a v0 non-goal (the checksum + TLS + token boundary is current, and no fake crypto is implemented);
 - registry `search` relies on `index.toml` (local registries scan `index/`);
 - native projects require a complete `[build]`/`[toolchain.<target>]` configuration (target/cc/cxx); a foreign target is emitted compile-only unless a cross toolchain is installed, an MSVC host cannot cross-compile, and cross targets cannot `run`.
 
@@ -2205,7 +2205,8 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | `@Has/@Delete/@Keys/@Describe` traps | ✅/🚧 | Member-query lowering for class-level `@Proxy`; compile-time string literals only. `@Has`/`@Keys`/`@Describe` fall back to static members; `@Delete` is notification-only and needs a trap. Method-level proxies/interface static-type paths remain 🚧. |
 | ASan/UBSan + parser/compiler fuzz | ✅ | `COORD_SANITIZE`, `COORD_FUZZ`, `linux-sanitize`; parser + compiler harnesses; diagnostic cap 256 |
 | Cross-compilation `--target`/`--sysroot` | 🚧 | Native projects are target/toolchain driven (`[build].target` + `[toolchain.<target>]`), a foreign target emits main + bridge compile-only (`coord_e2e_native_cross`); linking a foreign target needs an installed cross toolchain, and MSVC cannot cross-compile |
-| workspace / features / signatures / git dependencies | ⏳ | Workspace `members` parsed only |
+| workspace / features / git dependencies | ⏳ | Workspace `members` parsed only |
+| Package signatures / public-key trust chain | — | Explicit v0 non-goal; checksum + TLS + publish token is the boundary, and no fake crypto is implemented |
 | Thread model | 🚧 | Built-in move-only `Thread` from `() -> void` with `join()`/`detach()`/`joinable()`/`hardwareConcurrency()` and cross-thread capture checks (`E2090`); built-in non-copyable `Mutex` with manual `lock()`/`unlock()`/`tryLock()` (`E2091`, `coord_e2e_mutex`), RAII `ScopedLock` (`E2092`), `ScopedThread`/`std::jthread` auto-join (`coord_e2e_scoped_thread`), seq_cst `Atomic` with `load`/`store`/`fetchAdd`/`fetchSub`/`exchange`/`compareExchange` (`coord_e2e_atomic`, `coord_e2e_atomic_ops`), and `@Lock(Exclusive, mutex, [captures])` block annotations with value/mutable/const captures, `@ReadOnly` method effects and write-set checks (`E2094`, `coord_e2e_lock_capture`), explicit `@Copy(Deep|Shallow)` with generated deep copies for `@Unique` trees (`E2095`, `coord_e2e_copy_deep`); data-race safety, atomics of other types, condition variables, scoped threads and non-local positions ⏳ |
 | `@Transaction` block protocol | ✅/🚧 | `TransactionProtocol.begin/commit/rollback`; block-only `@Transaction(tx)` guard commits on normal fall-through and rolls back on any early exit, including `@Result`/`@Expect` bubbling (`E2120`–`E2122`); function/method/class scopes, `@Lock` composition and a reusable standard protocol implementation remain ⏳ |
 | lambda / function values / `if` expressions | 🚧 | Target model: lambdas are function values typed `(A) -> R`; callable interfaces use `operator()` and are not annotation-marked. Parser subset currently accepts function-type targets, expression/block bodies, capture lists/validation (`E2087`/`E2088`), by-reference escape checks (`E2039`), assignment/arguments/returns, static/bound/unbound method references, callable-interface `operator()` lowering, function-pointer thunks, and calls through function-typed fields; generic lambdas, class values that nominally implement a callable interface, and default-method calls through function values remain incomplete. `if` expressions with expression branches work (`coord_e2e_if_expression`; block branches ⏳). `match` supports constants/or/ranges/bindings/guards with enum/boolean/scalar exhaustiveness (`coord_e2e_match_patterns`); type patterns and class destructuring ⏳ |

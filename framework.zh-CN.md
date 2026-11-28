@@ -1875,7 +1875,7 @@ coorc config set mirror.timeout-ms 5000
 - 解压有总字节数（512 MiB）与条目数上限；归档文件本身上限 1 GiB。
 - 归档 SHA-256 在解压前校验；锁文件固定校验和。`[trust] require_checksum = true` 会拒绝没有校验和的注册表条目，而不是只警告。
 - `[trust] allow_insecure_http = false`（默认）拒绝非回环 `http://` 注册表 URL；`file://`、`https://`、`localhost`、`127.0.0.1`、`[::1]` 允许。
-- HTTP 由系统 `curl` 执行；失败信息包含每个镜像的尝试结果。私有注册表可通过 `COORD_TOKEN` 传递 Bearer token（`publish`）。包签名/信任链仍属未来工作。
+- HTTP 由系统 `curl` 执行；失败信息包含每个镜像的尝试结果。私有注册表可通过 `COORD_TOKEN` 传递 Bearer token（`publish`）。包签名/信任链明确**不属于 v0**：v0 的信任边界是 SHA-256 + TLS + token，不实现伪造的密码学校验。
 
 ### 8.11 CLI
 
@@ -1901,7 +1901,7 @@ coorc config list|get|set
 
 - workspace `members` 只解析、不递归安装；
 - 无 feature/可选依赖组合（`--all-optional` 为全量开关）；
-- 无 git 依赖、无包签名/信任链（SHA-256 + TLS + token 是当前边界）；
+- 无 git 依赖；包签名/信任链是 v0 的非目标（当前边界是 checksum + TLS + token，不实现伪造密码学）；
 - 注册表 `search` 依赖 `index.toml`（本地注册表会扫描 `index/`）；
 - native 项目需要完整的 `[build]`/`[toolchain.<target>]` 配置（target/cc/cxx）；未安装交叉工具链时外部 target 只能 compile-only（`--emit-cpp`），MSVC 宿主不能交叉编译，交叉目标不能 `run`。
 
@@ -2165,7 +2165,8 @@ coorc config list|get|set
 | `@Has/@Delete/@Keys/@Describe` trap | ✅/🚧 | class 级 `@Proxy` 的成员查询已 lowering，只接受编译期字符串字面量；`@Has`/`@Keys`/`@Describe` 可回退静态成员，`@Delete` 仅通知语义且必须有 trap。method 级 proxy/接口静态类型路径仍为 🚧。 |
 | ASan/UBSan + 解析器/编译器 fuzz | ✅ | `COORD_SANITIZE`、`COORD_FUZZ`、`linux-sanitize`；解析器 + 编译器 harness；诊断上限 256 |
 | 交叉编译 `--target`/`--sysroot` | 🚧 | native 项目按 target/工具链配置构建；外部 target 可用 `--emit-cpp` compile-only（`coord_e2e_native_cross`）；链接外部 target 需要已安装的交叉工具链，MSVC 不能交叉编译 |
-| workspace / feature / 签名 / git 依赖 | ⏳ | workspace `members` 只解析 |
+| workspace / feature / git 依赖 | ⏳ | workspace `members` 只解析 |
+| 包签名 / 公钥信任链 | — | 明确的 v0 非目标；边界是 checksum + TLS + publish token，不实现伪造密码学 |
 | Thread 模型 | 🚧 | 内建 move-only `Thread`，由 `() -> void` 构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`，跨线程捕获检查 `E2090`；内建不可拷贝 `Mutex`，手动 `lock()`/`unlock()`/`tryLock()`（`E2091`、`coord_e2e_mutex`）、RAII `ScopedLock`（`E2092`）、`ScopedThread`/`std::jthread` 自动 join（`coord_e2e_scoped_thread`）、seq_cst `Atomic` 的 `load`/`store`/`fetchAdd`/`fetchSub`/`exchange`/`compareExchange`（`coord_e2e_atomic`、`coord_e2e_atomic_ops`）与 `@Lock(Exclusive, mutex, [captures])` 块注解（值/可变/只读捕获、`@ReadOnly` 方法效果与写集检查，`E2094`、`coord_e2e_lock_capture`）、显式 `@Copy(Deep|Shallow)` 与 `@Unique` 链深拷贝（`E2095`、`coord_e2e_copy_deep`）；数据竞争安全、其它类型 atomic、condition variable、scoped thread 与非局部位置 ⏳ |
 | `@Transaction` 块协议 | ✅/🚧 | `TransactionProtocol.begin/commit/rollback`；块级 `@Transaction(tx)` guard 自然落到块尾 commit，任何提前退出（含 `@Result`/`@Expect` 冒泡）rollback（`E2120`–`E2122`）；function/method/class 作用域、与 `@Lock` 组合、标准协议实现仍为 ⏳ |
 | lambda / 函数值 / `if` 表达式 | 🚧 | 目标模型：lambda 是函数值，类型为 `(A) -> R`；callable interface 使用 `operator()`，不做注解标记。解析器当前支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定/未绑定方法引用、callable interface `operator()` lowering、函数指针 thunk 与函数类型字段调用均已支持；泛型 lambda、名义实现 callable interface 的 class 值、通过函数值调用 default 方法仍未完成。`if` 表达式（表达式分支）已可用（`coord_e2e_if_expression`；块分支 ⏳）。`match` 支持常量/`|`/范围/绑定/guard 与枚举、布尔、标量穷尽性（`coord_e2e_match_patterns`）；类型模式与类解构 ⏳ |
