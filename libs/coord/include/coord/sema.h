@@ -41,6 +41,7 @@ enum class TypeKind {
   Thread,
   ScopedThread,
   Mutex,
+  SharedMutex,
   ScopedLock,
   Atomic,
   Array,
@@ -422,6 +423,7 @@ private:
   };
   struct LockBlockContext {
     std::size_t blockDepth = 0;
+    Stmt::LockMode mode = Stmt::LockMode::Exclusive;
     std::unordered_map<std::string, LockCaptureInfo> captures;
   };
   std::vector<LockBlockContext> lockBlocks_;
@@ -501,6 +503,7 @@ private:
   Type* threadType_ = nullptr;
   Type* scopedThreadType_ = nullptr;
   Type* mutexType_ = nullptr;
+  Type* sharedMutexType_ = nullptr;
   Type* scopedLockType_ = nullptr;
   Type* atomicType_ = nullptr;
 

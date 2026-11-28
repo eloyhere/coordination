@@ -1,0 +1,26 @@
+// @Lock(Shared, sharedMutex, [const&x]) takes a read lock: the capture is a
+// read-only borrow and may only call @ReadOnly methods.
+class Counter {
+public:
+    integer value;
+
+    Counter() {
+        value = 42;
+    }
+
+    @ReadOnly
+    integer read() {
+        return value;
+    }
+}
+
+integer main() {
+    SharedMutex mutex;
+    Counter counter;
+
+    @Lock(Shared, mutex, [const&counter]) {
+        print(counter.read());
+    }
+
+    return 0;
+}

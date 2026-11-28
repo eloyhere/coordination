@@ -1051,6 +1051,8 @@ void Checker::initializeBuiltins() {
   addMutexMethod("unlock", voidType_);
   addMutexMethod("tryLock", boolType_);
 
+  sharedMutexType_ = makeType(TypeKind::SharedMutex, "SharedMutex", classType_);
+
   scopedLockType_ = makeType(TypeKind::ScopedLock, "ScopedLock", classType_);
 
   atomicType_ = makeType(TypeKind::Atomic, "Atomic", classType_);
@@ -3030,6 +3032,7 @@ bool Checker::isDeepCopyable(const Type* type,
                 field.type->kind == TypeKind::Thread ||
                 field.type->kind == TypeKind::ScopedThread ||
                 field.type->kind == TypeKind::Mutex ||
+                field.type->kind == TypeKind::SharedMutex ||
                 field.type->kind == TypeKind::ScopedLock ||
                 field.type->kind == TypeKind::Atomic)) {
       copyable = false;
@@ -3095,6 +3098,7 @@ void Checker::validateCopyClass(Decl& decl) {
            field.type->kind == TypeKind::Thread ||
            field.type->kind == TypeKind::ScopedThread ||
            field.type->kind == TypeKind::Mutex ||
+           field.type->kind == TypeKind::SharedMutex ||
            field.type->kind == TypeKind::ScopedLock ||
            field.type->kind == TypeKind::Atomic)) {
         diagnostics_.error(field.decl != nullptr ? field.decl->span : decl.span,
@@ -3124,7 +3128,8 @@ void Checker::validateCopyClass(Decl& decl) {
             field.decl != nullptr ? field.decl->span : decl.span, "E2095",
             "@Copy(Deep) field '" + field.name +
                 "' is not deep-copyable (needs value fields or @Unique "
-                "chains, no @Share/pointer/thread/mutex/atomic fields)");
+                "chains, no @Share/pointer/thread/mutex/shared-mutex/atomic "
+                "fields)");
       }
     }
   } else if (decl.copyKind == Decl::CopyKind::Shallow) {
@@ -6178,6 +6183,10 @@ Type* Checker::checkAssign(Expr* expr) {
     diagnostics_.error(expr->span, "E2091",
                        "Mutex values cannot be assigned or copied");
   }
+  if (lhs != nullptr && lhs->kind == TypeKind::SharedMutex) {
+    diagnostics_.error(expr->span, "E2091",
+                       "SharedMutex values cannot be assigned or copied");
+  }
   if (lhs != nullptr &&
       (lhs->kind == TypeKind::ScopedLock || lhs->kind == TypeKind::Atomic)) {
     diagnostics_.error(expr->span, "E2092",
@@ -8043,29 +8052,54 @@ void Checker::validateLockBlock(Stmt* stmt) {
     diagnostics_.error(stmt->span, "E2094",
                        "nested @Lock blocks are not supported in v0");
   }
-  if (stmt->lockMode != Stmt::LockMode::Exclusive) {
+  if (stmt->lockMode == Stmt::LockMode::None) {
     diagnostics_.error(
         stmt->span, "E2094",
         "legacy @Lock form; migrate to "
-        "@Lock(Exclusive, mutex, [captures])");
+        "@Lock(Exclusive, mutex, [captures]) or "
+        "@Lock(Shared, sharedMutex, [captures])");
     return;
   }
-  if (stmt->lockMutex == nullptr) {
+  if (stmt->lockMode == Stmt::LockMode::Invalid) {
     diagnostics_.error(stmt->span, "E2094",
-                       "@Lock(Exclusive, ...) requires a Mutex value");
+                       "unknown @Lock mode '" + stmt->lockModeName +
+                           "'; expected Exclusive or Shared");
+    return;
+  }
+  const bool shared = stmt->lockMode == Stmt::LockMode::Shared;
+  if (stmt->lockMutex == nullptr) {
+    diagnostics_.error(
+        stmt->span, "E2094",
+        shared ? "@Lock(Shared, ...) requires a SharedMutex value"
+               : "@Lock(Exclusive, ...) requires a Mutex or SharedMutex value");
     return;
   }
   Type* mutex = checkExpr(stmt->lockMutex.get());
-  if (mutex == nullptr || mutex->kind != TypeKind::Mutex) {
+  bool validMutex = false;
+  if (mutex != nullptr && mutex->kind == TypeKind::Mutex) {
+    if (shared) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Shared @Lock requires a SharedMutex; Mutex only supports "
+          "Exclusive @Lock");
+    } else {
+      validMutex = true;
+    }
+  } else if (mutex != nullptr && mutex->kind == TypeKind::SharedMutex) {
+    validMutex = true;
+  } else if (mutex != nullptr && mutex->kind != TypeKind::Error) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a Mutex value");
-  } else if (stmt->lockMutex->kind != ExprKind::Name &&
-             stmt->lockMutex->kind != ExprKind::Member) {
+                       "@Lock requires a Mutex or SharedMutex value, but '" +
+                           mutex->name + "' was given");
+  }
+  if (validMutex && stmt->lockMutex->kind != ExprKind::Name &&
+      stmt->lockMutex->kind != ExprKind::Member) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a named Mutex lvalue");
+                       "@Lock requires a named Mutex or SharedMutex lvalue");
   }
   LockBlockContext context;
   context.blockDepth = scopes_.size();
+  context.mode = stmt->lockMode;
   std::set<std::string> seen;
   for (const Stmt::LockCaptureSpec& capture : stmt->lockCaptures) {
     if (!seen.insert(capture.name).second) {
@@ -8080,6 +8114,13 @@ void Checker::validateLockBlock(Stmt* stmt) {
                          "cannot capture unknown identifier '" +
                              capture.name + "'");
       continue;
+    }
+    if (shared && capture.kind == Stmt::LockCaptureKind::MutRef) {
+      diagnostics_.error(
+          capture.span, "E2094",
+          "Shared @Lock cannot capture '" + capture.name +
+              "' by mutable reference; use [const&" + capture.name +
+              "] or [" + capture.name + "] (a read-only value copy)");
     }
     if (capture.kind == Stmt::LockCaptureKind::Value) {
       Type* type = variable->type;
@@ -8255,6 +8296,14 @@ void Checker::checkLockWrite(Expr* target, Span span) {
             "' is not in the @Lock capture list and cannot be modified");
     return;
   }
+  if (context.mode == Stmt::LockMode::Shared) {
+    diagnostics_.error(
+        span, "E2094",
+        "shared @Lock capture '" + name +
+            "' is read-only and cannot be modified; move the write outside "
+            "the shared lock or use @Lock(Exclusive, ...)");
+    return;
+  }
   if (found->second.kind == Stmt::LockCaptureKind::ConstRef) {
     diagnostics_.error(span, "E2094",
                        "const& capture '" + name +
@@ -8285,6 +8334,10 @@ void Checker::checkLockCall(const Expr* base, const MethodInfo* method,
   bool uncaptured = false;
   if (found == context.captures.end()) {
     uncaptured = true;
+  } else if (context.mode == Stmt::LockMode::Shared) {
+    // A shared lock never grants mutation, including through a value copy:
+    // capture capabilities are read-only for the whole block.
+    requireReadOnly = true;
   } else if (found->second.kind == Stmt::LockCaptureKind::MutRef ||
              found->second.kind == Stmt::LockCaptureKind::Value) {
     return;
@@ -8309,13 +8362,19 @@ void Checker::checkLockCall(const Expr* base, const MethodInfo* method,
       }
     }
   }
-  if (!readOnly) {
+  if (requireReadOnly && !readOnly) {
     if (uncaptured) {
       diagnostics_.error(
           span, "E2094",
           "object '" + name +
               "' is not in the @Lock capture list; only @ReadOnly methods "
               "may be called on it");
+    } else if (context.mode == Stmt::LockMode::Shared) {
+      diagnostics_.error(
+          span, "E2094",
+          "shared @Lock capture '" + name +
+              "' can only call @ReadOnly methods; annotate the method or use "
+              "@Lock(Exclusive, ...)");
     } else {
       diagnostics_.error(
           span, "E2094",
@@ -8837,6 +8896,13 @@ void Checker::checkStmt(Stmt* stmt) {
             stmt->span, "E2091",
             "Mutex values cannot be copied; declare the mutex in place or "
             "keep it as a class field");
+      }
+      if (type != nullptr && type->kind == TypeKind::SharedMutex &&
+          stmt->expr != nullptr) {
+        diagnostics_.error(
+            stmt->span, "E2091",
+            "SharedMutex values cannot be copied; declare the shared mutex in "
+            "place or keep it as a class field");
       }
       if (type != nullptr && type->kind == TypeKind::ScopedLock) {
         const bool constructed =

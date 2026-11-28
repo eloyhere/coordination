@@ -291,6 +291,9 @@ std::string CppEmitter::cppTypeName(const Type* type) const {
   if (type->kind == TypeKind::Mutex) {
     return "std::mutex";
   }
+  if (type->kind == TypeKind::SharedMutex) {
+    return "std::shared_mutex";
+  }
   if (type->kind == TypeKind::ScopedLock) {
     return "std::lock_guard<std::mutex>";
   }
@@ -411,6 +414,7 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
           {"Thread", "std::thread"},
           {"ScopedThread", "std::jthread"},
           {"Mutex", "std::mutex"},
+          {"SharedMutex", "std::shared_mutex"},
           {"ScopedLock", "std::lock_guard<std::mutex>"},
           {"Atomic", "std::atomic<std::int64_t>"},
           {"Enumeration", "std::int64_t"},
@@ -607,6 +611,7 @@ void CppEmitter::emitPrelude() {
   out_ << "#include <chrono>\n";
   out_ << "#include <thread>\n";
   out_ << "#include <mutex>\n";
+  out_ << "#include <shared_mutex>\n";
   out_ << "#include <atomic>\n";
   out_ << "#include <cstdio>\n";
   out_ << "#include <utility>\n";
@@ -5994,12 +5999,25 @@ void CppEmitter::emitMatchBranches(const Stmt* stmt, std::size_t index,
   }
 }
 
-void CppEmitter::emitLockGuard(const Expr* expr) {
+void CppEmitter::emitLockGuard(const Expr* expr, bool shared) {
   if (expr == nullptr) {
     return;
   }
+  const Type* mutexType = expr->resolvedType;
+  const bool sharedMutex =
+      mutexType != nullptr && mutexType->kind == TypeKind::SharedMutex;
   indent();
-  out_ << "std::lock_guard<std::mutex> __lock_" << tempCounter_++ << '(';
+  if (shared) {
+    // Read lock: multiple @Lock(Shared, ...) blocks may hold it at once.
+    out_ << "std::shared_lock<std::shared_mutex> __lock_" << tempCounter_++
+         << '(';
+  } else if (sharedMutex) {
+    // Write lock on a SharedMutex excludes readers and other writers.
+    out_ << "std::unique_lock<std::shared_mutex> __lock_" << tempCounter_++
+         << '(';
+  } else {
+    out_ << "std::lock_guard<std::mutex> __lock_" << tempCounter_++ << '(';
+  }
   emitExpr(expr);
   out_ << ");\n";
 }
@@ -6032,8 +6050,10 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
       line("{");
       ++depth_;
       if (stmt->hasLock &&
-          stmt->lockMode == Stmt::LockMode::Exclusive) {
-        emitLockGuard(stmt->lockMutex.get());
+          (stmt->lockMode == Stmt::LockMode::Exclusive ||
+           stmt->lockMode == Stmt::LockMode::Shared)) {
+        emitLockGuard(stmt->lockMutex.get(),
+                      stmt->lockMode == Stmt::LockMode::Shared);
       }
       std::string transactionGuard;
       for (const AnnotationUse& use : stmt->annotations) {

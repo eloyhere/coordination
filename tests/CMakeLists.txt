@@ -1705,6 +1705,54 @@ add_test(NAME coord_e2e_lock_nested_error
     -DEXPECT_SUBSTRING=E2094
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
+add_test(NAME coord_e2e_lock_shared_read
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_read.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_read
+    -DEXPECTED=42
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lock_shared_exclusive_write
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_exclusive_write.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_exclusive_write
+    -DEXPECTED=2
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lock_shared_concurrent_reads
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_concurrent_reads.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_concurrent_reads
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lock_shared_write_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_write_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_write_error
+    -DEXPECT_SUBSTRING=E2094
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_shared_mutex_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_mutex_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_mutex_error
+    -DEXPECT_SUBSTRING=E2094
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_shared_nested_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_shared_nested_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_shared_nested_error
+    -DEXPECT_SUBSTRING=E2094
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_lock_capture_uncaptured_call
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

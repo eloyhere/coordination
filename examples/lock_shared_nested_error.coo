@@ -1,0 +1,13 @@
+// Nested @Lock blocks are rejected for shared locks too.
+integer main() {
+    SharedMutex mutex;
+    integer value = 0;
+
+    @Lock(Shared, mutex, [const&value]) {
+        @Lock(Shared, mutex, [const&value]) {
+            print(value);
+        }
+    }
+
+    return 0;
+}

@@ -1,0 +1,36 @@
+// @Lock(Exclusive, sharedMutex) is a write lock on a SharedMutex: it excludes
+// both readers and other writers.
+class Counter {
+public:
+    SharedMutex mutex;
+    integer value;
+
+    Counter() {
+        value = 0;
+    }
+
+    void add(integer amount) {
+        @Lock(Exclusive, mutex) {
+            value = value + amount;
+        }
+    }
+
+    @ReadOnly
+    integer read() {
+        @Lock(Shared, mutex) {
+            return value;
+        }
+    }
+}
+
+integer main() {
+    @Share Counter counter = Counter();
+
+    Thread first = Thread([counter](): void -> { counter.add(1); });
+    Thread second = Thread([counter](): void -> { counter.add(1); });
+    first.join();
+    second.join();
+
+    print(counter.read());
+    return 0;
+}

@@ -275,8 +275,8 @@ struct Stmt : Node {  StmtKind kind = StmtKind::Block;
   bool isMatch = false;
   bool unsafeBlock = false;
   bool safeBlock = false;
-  /// `@Lock(Exclusive, mutex, [captures]) { ... }` block specification.
-  enum class LockMode { None, Exclusive };
+  /// `@Lock(Mode, mutex, [captures]) { ... }` block specification.
+  enum class LockMode { None, Exclusive, Shared, Invalid };
   enum class LockCaptureKind { Value, MutRef, ConstRef };
   struct LockCaptureSpec {
     Span span;
@@ -285,6 +285,8 @@ struct Stmt : Node {  StmtKind kind = StmtKind::Block;
   };
   bool hasLock = false;
   LockMode lockMode = LockMode::None;
+  /// Spelling of an unrecognized mode, kept for the E2094 diagnostic.
+  std::string lockModeName;
   ExprPtr lockMutex;
   std::vector<LockCaptureSpec> lockCaptures;
   bool optionalDestructure = false;

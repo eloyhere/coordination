@@ -1,0 +1,23 @@
+// Shared @Lock captures are read-only: writing a [const&x] capture and taking
+// a mutable [&x] capture are both rejected.
+integer main() {
+    SharedMutex mutex;
+    integer value = 0;
+
+    @Lock(Shared, mutex, [const&value]) {
+        value = 1;
+    }
+
+    return 0;
+}
+
+integer mutable_capture() {
+    SharedMutex mutex;
+    integer value = 0;
+
+    @Lock(Shared, mutex, [&value]) {
+        print(value);
+    }
+
+    return 0;
+}

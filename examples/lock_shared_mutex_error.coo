@@ -1,0 +1,21 @@
+// Shared mode requires a SharedMutex: a plain Mutex only supports Exclusive.
+// An unknown mode literal is rejected with its own diagnostic.
+integer main() {
+    Mutex mutex;
+
+    @Lock(Shared, mutex) {
+        print(0);
+    }
+
+    return 0;
+}
+
+integer wrong_mode() {
+    Mutex mutex;
+
+    @Lock(Write, mutex) {
+        print(0);
+    }
+
+    return 0;
+}

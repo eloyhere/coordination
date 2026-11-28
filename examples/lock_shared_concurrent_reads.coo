@@ -1,0 +1,30 @@
+// Multiple threads may hold the same Shared lock at once; neither reader
+// blocks the other.
+class Counter {
+public:
+    SharedMutex mutex;
+    integer value;
+
+    Counter() {
+        value = 7;
+    }
+
+    @ReadOnly
+    integer read() {
+        @Lock(Shared, mutex) {
+            return value;
+        }
+    }
+}
+
+integer main() {
+    @Share Counter counter = Counter();
+
+    Thread first = Thread([counter](): void -> { counter.read(); });
+    Thread second = Thread([counter](): void -> { counter.read(); });
+    first.join();
+    second.join();
+
+    print(counter.read());
+    return 0;
+}

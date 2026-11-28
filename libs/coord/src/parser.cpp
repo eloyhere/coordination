@@ -1888,12 +1888,21 @@ StmtPtr Parser::parseLockBlock() {
   advance();  // @
   advance();  // Lock
   expect(TokKind::LParen, "'(' after @Lock");
+  // A leading identifier followed by a comma is the mode; `Shared` and
+  // `Exclusive` are the defined modes, and anything else is kept so Sema can
+  // report an explicit wrong-mode diagnostic instead of a parse error.
   const bool hasMode = check(TokKind::Identifier) &&
-                       current().text == "Exclusive" &&
                        peek(1).kind == TokKind::Comma;
   if (hasMode) {
-    advance();  // Exclusive
-    spec->lockMode = Stmt::LockMode::Exclusive;
+    const std::string mode = std::string(advance().text);
+    if (mode == "Exclusive") {
+      spec->lockMode = Stmt::LockMode::Exclusive;
+    } else if (mode == "Shared") {
+      spec->lockMode = Stmt::LockMode::Shared;
+    } else {
+      spec->lockMode = Stmt::LockMode::Invalid;
+      spec->lockModeName = mode;
+    }
     expect(TokKind::Comma, "',' after the lock mode");
     spec->lockMutex = parseExpression();
     if (match(TokKind::Comma)) {
@@ -1937,6 +1946,7 @@ StmtPtr Parser::parseLockBlock() {
   StmtPtr block = parseBlock();
   block->hasLock = true;
   block->lockMode = spec->lockMode;
+  block->lockModeName = std::move(spec->lockModeName);
   block->lockMutex = std::move(spec->lockMutex);
   block->lockCaptures = std::move(spec->lockCaptures);
   block->span = spec->span;
