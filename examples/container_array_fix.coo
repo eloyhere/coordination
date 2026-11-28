@@ -1,0 +1,31 @@
+// A container element type may carry @Length/@Radix/@Power. An Array of
+// @Power(2) fix stores every element at that static shape: literals are
+// encoded at the element scale, a differently shaped fix value converts
+// through the explicit element annotation, and index reads carry the shape.
+integer main() {
+    Array<@Power(2) fix> prices = [1.5, 2.5];
+    print(prices[0]);
+    print(prices[1]);
+    prices[0] = 1.25;
+    print(prices[0]);
+
+    @Power(4) fix fine = 3.75;
+    prices.pushBack(fine);
+    prices.pushBack(4.5);
+    print(prices[2]);
+    print(prices[3]);
+    print(prices.length());
+
+    @Power(2) fix total = 0.0;
+    for price in prices {
+        total = total + price;
+    }
+    print(total);
+
+    print(prices.popBack());
+    print(prices.popFront());
+
+    Array<@Power(2) fix> copy = prices;
+    print(copy.length());
+    return 0;
+}

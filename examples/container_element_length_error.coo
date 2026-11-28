@@ -1,0 +1,6 @@
+// @Length on a non-numeric container element type reports E2057; a container
+// element is not a numeric storage position.
+integer main() {
+    Array<@Length(8) boolean> flags;
+    return 0;
+}

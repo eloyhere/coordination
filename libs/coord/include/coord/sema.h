@@ -115,6 +115,14 @@ struct Type {
   bool builtin = false;
   bool unordered = false;
   bool isUnion = false;
+  /// Container element metadata: true when the element/value type argument
+  /// carried an explicit @Length/@Radix/@Power annotation. It makes the
+  /// element a conversion target (like an annotated declaration) for literals
+  /// and push/set operations. `key...` is the key side of a map.
+  bool elementShapeExplicit = false;
+  bool elementPowerExplicit = false;
+  bool keyShapeExplicit = false;
+  bool keyPowerExplicit = false;
   /// Set for structurally callable interfaces: exactly one abstract method,
   /// which must be `operator()`. Such a type is lowered to a function value
   /// target; default methods may accompany the abstract `operator()`.
@@ -290,11 +298,21 @@ private:
   [[nodiscard]] static bool fixPowerScaleFits(int radix, int power);
   Type* makePointerType(Type* pointee);
   Type* makeSharePtrType(Type* pointee);
-  Type* makeArrayType(Type* element, std::int64_t length);
-  Type* makeQueueType(Type* element);
-  Type* makeArrayViewType(Type* element);
-  Type* makeMapType(Type* key, Type* value, bool unordered);
-  Type* makeSetType(Type* element, bool unordered);
+  Type* makeArrayType(Type* element, std::int64_t length,
+                      bool elementShapeExplicit = false,
+                      bool elementPowerExplicit = false);
+  Type* makeQueueType(Type* element, bool elementShapeExplicit = false,
+                      bool elementPowerExplicit = false);
+  Type* makeArrayViewType(Type* element, bool elementShapeExplicit = false,
+                          bool elementPowerExplicit = false);
+  Type* makeMapType(Type* key, Type* value, bool unordered,
+                    bool keyShapeExplicit = false,
+                    bool keyPowerExplicit = false,
+                    bool valueShapeExplicit = false,
+                    bool valuePowerExplicit = false);
+  Type* makeSetType(Type* element, bool unordered,
+                    bool elementShapeExplicit = false,
+                    bool elementPowerExplicit = false);
   Type* makeResultType(Type* success, bool expect);
   Type* makeUnionType(std::vector<Type*> alternatives);
   Type* makeIntersectType(std::vector<Type*> parts);

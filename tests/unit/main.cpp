@@ -1978,6 +1978,159 @@ integer main() {
   CHECK(!explicitConversions.diagnostics.hasErrors());
 }
 
+// A container element type may carry @Length/@Radix/@Power. The element shape
+// is cached on the container type, literals/push/set convert at that shape,
+// and containers of different shapes stay distinct.
+void testContainerElementAnnotations() {
+  Harness harness(R"(
+integer main() {
+  Array<@Power(2) fix> prices = [1.5, 2.5];
+  prices.pushBack(3.5);
+  OrderedMap<string, @Power(4) fix> table;
+  table.set("x", 1.5);
+  table.insert("y", 2.5);
+  @Power(4) fix zero = 0.0;
+  print(prices[0]);
+  print(table.get("x").orElse(zero));
+  return 0;
+}
+)");
+  CHECK(!harness.diagnostics.hasErrors());
+  std::ostringstream output;
+  coord::CppEmitter emitter(*harness.module, {}, output);
+  emitter.emit();
+  const std::string generated = output.str();
+  CHECK(generated.find("std::deque<coord_rt::Fix<2, 10, 64>> prices") !=
+        std::string::npos);
+  CHECK(generated.find(
+            "std::map<std::string, coord_rt::Fix<4, 10, 64>> table") !=
+        std::string::npos);
+  CHECK(generated.find("fromRaw(350LL)") != std::string::npos);
+  CHECK(generated.find("fromRaw(15000LL)") != std::string::npos);
+
+  // The parser keeps the numeric annotations on the generic argument, so Sema
+  // sees an annotated element type rather than a bare `fix`.
+  const coord::Decl* mainDecl = nullptr;
+  for (const auto& decl : harness.module->decls) {
+    if (decl->kind == coord::DeclKind::Function && decl->name == "main") {
+      mainDecl = decl.get();
+      break;
+    }
+  }
+  CHECK(mainDecl != nullptr);
+  if (mainDecl != nullptr && mainDecl->body != nullptr &&
+      !mainDecl->body->statements.empty()) {
+    const coord::Stmt& first = *mainDecl->body->statements.front();
+    CHECK(first.type != nullptr);
+    if (first.type != nullptr) {
+      CHECK(first.type->args.size() == 1);
+      if (first.type->args.size() == 1) {
+        CHECK(first.type->args[0]->hasNumericPower);
+        CHECK(first.type->args[0]->numericPower == 2);
+      }
+    }
+  }
+
+  Harness radix(R"(
+integer main() {
+  Array<@Radix(2) @Power(16) fix> samples = [0.5];
+  return 0;
+}
+)");
+  CHECK(!radix.diagnostics.hasErrors());
+  std::ostringstream radixOutput;
+  coord::CppEmitter radixEmitter(*radix.module, {}, radixOutput);
+  radixEmitter.emit();
+  CHECK(radixOutput.str().find(
+            "std::deque<coord_rt::Fix<16, 2, 64>> samples") !=
+        std::string::npos);
+  CHECK(radixOutput.str().find("fromRaw(32768LL)") != std::string::npos);
+
+  // @Power on an integer element promotes it to the corresponding fix shape.
+  Harness promoted(R"(
+integer main() {
+  Array<@Power(2) integer> values = [1.5];
+  values.pushBack(2.25);
+  return 0;
+}
+)");
+  CHECK(!promoted.diagnostics.hasErrors());
+  std::ostringstream promotedOutput;
+  coord::CppEmitter promotedEmitter(*promoted.module, {}, promotedOutput);
+  promotedEmitter.emit();
+  CHECK(promotedOutput.str().find(
+            "std::deque<coord_rt::Fix<2, 10, 64>> values") !=
+        std::string::npos);
+
+  // Map keys accept the same annotated shape treatment.
+  Harness mapKey(R"(
+integer main() {
+  OrderedMap<@Power(2) fix, integer> table;
+  table.set(1.5, 7);
+  print(table.get(1.5).orElse(0));
+  return 0;
+}
+)");
+  CHECK(!mapKey.diagnostics.hasErrors());
+
+  // Same canonical element shape copies, whether or not the spelling carried
+  // an annotation; the annotation only drives literal/push conversion.
+  Harness sameShape(R"(
+integer main() {
+  Array<@Power(0) fix> annotated = [1];
+  Array<fix> plain = annotated;
+  print(plain[0]);
+  return 0;
+}
+)");
+  CHECK(!sameShape.diagnostics.hasErrors());
+
+  Harness shapeMix(R"(
+integer main() {
+  Array<@Power(2) fix> coarse = [1.5];
+  Array<@Power(4) fix> fine = coarse;
+  return 0;
+}
+)");
+  CHECK(shapeMix.countCode("E2005") >= 1);
+
+  Harness pushWithoutAnnotation(R"(
+integer main() {
+  Array<fix> values = [1];
+  @Power(2) fix price = 1.5;
+  values.pushBack(price);
+  return 0;
+}
+)");
+  CHECK(pushWithoutAnnotation.countCode("E2109") >= 1);
+
+  Harness nonNumericPower(R"(
+integer main() {
+  Array<@Power(2) string> names;
+  return 0;
+}
+)");
+  CHECK(nonNumericPower.countCode("E2101") >= 1);
+
+  Harness nonNumericLength(R"(
+integer main() {
+  Array<@Length(8) boolean> flags;
+  return 0;
+}
+)");
+  CHECK(nonNumericLength.countCode("E2057") >= 1);
+
+  // @Power promotes an integer element to fix; @Length/@Radix alone have no
+  // storage shape and are rejected instead of being silently dropped.
+  Harness unrepresentableWidth(R"(
+integer main() {
+  Array<@Length(8) integer> values;
+  return 0;
+}
+)");
+  CHECK(unrepresentableWidth.countCode("E2102") >= 1);
+}
+
 void testFixedArrays() {
   Harness harness(R"(
 integer main() {
@@ -4416,6 +4569,7 @@ int main() {
   testSignednessAnnotations();
   testLengthAnnotations();
   testFixTypes();
+  testContainerElementAnnotations();
   testComplexLexer();
   testComplexTypes();
   testFixedArrays();

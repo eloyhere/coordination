@@ -779,6 +779,37 @@ bool sameFixShape(const Type* left, const Type* right) {
          left->power == right->power;
 }
 
+/// Unique cache key for a type used inside a container. Type::name alone is not
+/// unique: every canonical fix shape is called "fix", so containers of
+/// different shapes would alias in compositeTypes_.
+std::string typeCacheKey(const Type* type) {
+  if (type == nullptr) {
+    return "<error>";
+  }
+  if (type->kind == TypeKind::Fix) {
+    return "fix<" + std::to_string(type->length) + "," +
+           std::to_string(type->radix) + "," + std::to_string(type->power) +
+           ">";
+  }
+  if (type->kind == TypeKind::Complex && type->pointee != nullptr &&
+      type->pointee->kind == TypeKind::Fix) {
+    return "complex<" + typeCacheKey(type->pointee) + ">";
+  }
+  return type->name;
+}
+
+/// Cache key suffix that keeps an explicitly annotated element distinct from
+/// the same canonical shape written without annotations. The two are
+/// assignable to each other (same storage shape) but only the annotated one
+/// accepts literals and shape-converting push/set values.
+std::string containerKeySuffix(bool shapeExplicit, bool powerExplicit) {
+  std::string suffix = shapeExplicit ? "|ann" : "|plain";
+  if (powerExplicit) {
+    suffix += "|pow";
+  }
+  return suffix;
+}
+
 /// Recognizes a condition that proves an @Optional variable is present (or
 /// absent) in the corresponding branch.
 bool optionalNarrowTarget(const Expr* expr, std::string& name,
@@ -1161,10 +1192,15 @@ Type* Checker::makeComplexType(Type* component) {
   return raw;
 }
 
-Type* Checker::makeArrayType(Type* element, std::int64_t length) {
-  const std::string name = (element != nullptr ? element->name : "<error>") +
-                           "[" + std::to_string(length) + "]";
-  const auto found = compositeTypes_.find(name);
+Type* Checker::makeArrayType(Type* element, std::int64_t length,
+                             bool elementShapeExplicit,
+                             bool elementPowerExplicit) {
+  const std::string name = typeCacheKey(element) + "[" +
+                           std::to_string(length) + "]";
+  const std::string key =
+      "array:" + name + containerKeySuffix(elementShapeExplicit,
+                                           elementPowerExplicit);
+  const auto found = compositeTypes_.find(key);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1174,10 +1210,12 @@ Type* Checker::makeArrayType(Type* element, std::int64_t length) {
   type->base = classType_;
   type->pointee = element;
   type->arrayLength = length;
+  type->elementShapeExplicit = elementShapeExplicit;
+  type->elementPowerExplicit = elementPowerExplicit;
   Type* raw = type.get();
   types_.push_back(std::move(type));
   typeMap_[name] = raw;
-  compositeTypes_[name] = raw;
+  compositeTypes_[key] = raw;
   return raw;
 }
 
@@ -1201,10 +1239,13 @@ Type* Checker::makeFunctionType(std::vector<Type*> params, Type* returnType) {
   return raw;
 }
 
-Type* Checker::makeQueueType(Type* element) {
-  const std::string name =
-      "Array<" + (element != nullptr ? element->name : "<error>") + ">";
-  const auto found = compositeTypes_.find(name);
+Type* Checker::makeQueueType(Type* element, bool elementShapeExplicit,
+                             bool elementPowerExplicit) {
+  const std::string name = "Array<" + typeCacheKey(element) + ">";
+  const std::string key =
+      "queue:" + typeCacheKey(element) +
+      containerKeySuffix(elementShapeExplicit, elementPowerExplicit);
+  const auto found = compositeTypes_.find(key);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1213,17 +1254,22 @@ Type* Checker::makeQueueType(Type* element) {
   type->name = name;
   type->base = classType_;
   type->pointee = element;
+  type->elementShapeExplicit = elementShapeExplicit;
+  type->elementPowerExplicit = elementPowerExplicit;
   Type* raw = type.get();
   types_.push_back(std::move(type));
-  compositeTypes_[name] = raw;
+  compositeTypes_[key] = raw;
   typeMap_[name] = raw;
   return raw;
 }
 
-Type* Checker::makeArrayViewType(Type* element) {
-  const std::string name =
-      "ArrayView<" + (element != nullptr ? element->name : "<error>") + ">";
-  const auto found = compositeTypes_.find(name);
+Type* Checker::makeArrayViewType(Type* element, bool elementShapeExplicit,
+                                 bool elementPowerExplicit) {
+  const std::string name = "ArrayView<" + typeCacheKey(element) + ">";
+  const std::string key =
+      "view:" + typeCacheKey(element) +
+      containerKeySuffix(elementShapeExplicit, elementPowerExplicit);
+  const auto found = compositeTypes_.find(key);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1232,19 +1278,28 @@ Type* Checker::makeArrayViewType(Type* element) {
   type->name = name;
   type->base = classType_;
   type->pointee = element;
+  type->elementShapeExplicit = elementShapeExplicit;
+  type->elementPowerExplicit = elementPowerExplicit;
   Type* raw = type.get();
   types_.push_back(std::move(type));
-  compositeTypes_[name] = raw;
+  compositeTypes_[key] = raw;
   typeMap_[name] = raw;
   return raw;
 }
 
-Type* Checker::makeMapType(Type* key, Type* value, bool unordered) {
+Type* Checker::makeMapType(Type* key, Type* value, bool unordered,
+                           bool keyShapeExplicit, bool keyPowerExplicit,
+                           bool valueShapeExplicit,
+                           bool valuePowerExplicit) {
   const std::string name =
-      (unordered ? "UnorderedMap<" : "OrderedMap<") +
-      (key != nullptr ? key->name : "<error>") + ", " +
-      (value != nullptr ? value->name : "<error>") + ">";
-  const auto found = compositeTypes_.find(name);
+      (unordered ? "UnorderedMap<" : "OrderedMap<") + typeCacheKey(key) + ", " +
+      typeCacheKey(value) + ">";
+  const std::string cacheKey =
+      (unordered ? "umap:" : "map:") + typeCacheKey(key) + "|" +
+      typeCacheKey(value) + containerKeySuffix(keyShapeExplicit,
+                                               keyPowerExplicit) +
+      containerKeySuffix(valueShapeExplicit, valuePowerExplicit);
+  const auto found = compositeTypes_.find(cacheKey);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1254,18 +1309,27 @@ Type* Checker::makeMapType(Type* key, Type* value, bool unordered) {
   type->base = classType_;
   type->unordered = unordered;
   type->alternatives = {key, value};
+  type->keyShapeExplicit = keyShapeExplicit;
+  type->keyPowerExplicit = keyPowerExplicit;
+  type->elementShapeExplicit = valueShapeExplicit;
+  type->elementPowerExplicit = valuePowerExplicit;
   Type* raw = type.get();
   types_.push_back(std::move(type));
-  compositeTypes_[name] = raw;
+  compositeTypes_[cacheKey] = raw;
   typeMap_[name] = raw;
   return raw;
 }
 
-Type* Checker::makeSetType(Type* element, bool unordered) {
+Type* Checker::makeSetType(Type* element, bool unordered,
+                           bool elementShapeExplicit,
+                           bool elementPowerExplicit) {
   const std::string name =
-      (unordered ? "UnorderedSet<" : "OrderedSet<") +
-      (element != nullptr ? element->name : "<error>") + ">";
-  const auto found = compositeTypes_.find(name);
+      (unordered ? "UnorderedSet<" : "OrderedSet<") + typeCacheKey(element) +
+      ">";
+  const std::string key =
+      (unordered ? "uset:" : "set:") + typeCacheKey(element) +
+      containerKeySuffix(elementShapeExplicit, elementPowerExplicit);
+  const auto found = compositeTypes_.find(key);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1275,18 +1339,21 @@ Type* Checker::makeSetType(Type* element, bool unordered) {
   type->base = classType_;
   type->unordered = unordered;
   type->pointee = element;
+  type->elementShapeExplicit = elementShapeExplicit;
+  type->elementPowerExplicit = elementPowerExplicit;
   Type* raw = type.get();
   types_.push_back(std::move(type));
-  compositeTypes_[name] = raw;
+  compositeTypes_[key] = raw;
   typeMap_[name] = raw;
   return raw;
 }
 
 Type* Checker::makeResultType(Type* success, bool expect) {
   const std::string name = (expect ? "Expect<" : "Result<") +
-                           (success != nullptr ? success->name : "<error>") +
-                           ">";
-  const auto found = compositeTypes_.find(name);
+                           typeCacheKey(success) + ">";
+  const std::string key =
+      (expect ? "expect:" : "result:") + typeCacheKey(success);
+  const auto found = compositeTypes_.find(key);
   if (found != compositeTypes_.end()) {
     return found->second;
   }
@@ -1297,13 +1364,13 @@ Type* Checker::makeResultType(Type* success, bool expect) {
   type->pointee = success;
   Type* raw = type.get();
   types_.push_back(std::move(type));
-  compositeTypes_[name] = raw;
+  compositeTypes_[key] = raw;
   typeMap_[name] = raw;
   return raw;
 }
 
 Type* Checker::makeSharePtrType(Type* pointee) {
-  const std::string key = pointee != nullptr ? pointee->name : "<error>";
+  const std::string key = typeCacheKey(pointee);
   const std::string cacheKey = "share:" + key;
   const auto it = compositeTypes_.find(cacheKey);
   if (it != compositeTypes_.end()) {
@@ -1316,7 +1383,7 @@ Type* Checker::makeSharePtrType(Type* pointee) {
 }
 
 Type* Checker::makePointerType(Type* pointee) {
-  const std::string key = pointee != nullptr ? pointee->name : "<error>";
+  const std::string key = typeCacheKey(pointee);
   const auto it = pointerTypes_.find(key);
   if (it != pointerTypes_.end()) {
     return it->second;
@@ -1716,33 +1783,97 @@ Type* Checker::resolveNamedType(TypeExpr* type, bool allowMeta) {
       importAliases_.count(resolvedName.substr(0, dot)) != 0) {
     resolvedName = resolvedName.substr(dot + 1);
   }
+  const auto checkElementAnnotations = [&](const TypeExpr* element,
+                                           Type* resolved) {
+    if (element == nullptr || resolved == nullptr ||
+        resolved->kind == TypeKind::Error || !resolved->isNumeric()) {
+      return;
+    }
+    const bool validLength =
+        !element->hasNumericLength ||
+        element->numericLength == 8 || element->numericLength == 16 ||
+        element->numericLength == 32 || element->numericLength == 64 ||
+        element->numericLength == 128;
+    const bool validRadix =
+        !element->hasNumericRadix || element->numericRadix >= 2;
+    if (!validLength || !validRadix) {
+      // The numeric annotation itself was already rejected by
+      // resolveNumericType; do not pile a second diagnostic on top.
+      return;
+    }
+    // A fix element materializes @Length/@Radix in its raw shape. For an
+    // integer/float element without @Power there is no storage shape to
+    // attach them to, so silently dropping the annotation would be wrong.
+    if (resolved->kind != TypeKind::Fix &&
+        (element->hasNumericLength || element->hasNumericRadix)) {
+      diagnostics_.error(
+          element->span, "E2102",
+          "@Length/@Radix on a container element requires a fix element; add "
+          "@Power to promote integer/float to fix, or remove the annotation");
+    }
+  };
+  const auto hasElementShape = [](const TypeExpr* element) {
+    return element != nullptr &&
+           (element->hasNumericLength || element->hasNumericRadix ||
+            element->hasNumericPower);
+  };
   if (resolvedName == "Array" && type->args.size() == 1) {
     checkContainerArgument(type->args[0].get(), "Array");
-    return makeQueueType(resolveType(type->args[0].get(), allowMeta));
+    const TypeExpr* element = type->args[0].get();
+    Type* elementType = resolveType(type->args[0].get(), allowMeta);
+    checkElementAnnotations(element, elementType);
+    return makeQueueType(elementType, hasElementShape(element),
+                         element->hasNumericPower);
   }
   if (type->name == "ArrayView" && type->args.size() == 1) {
     checkContainerArgument(type->args[0].get(), "ArrayView");
-    return makeArrayViewType(resolveType(type->args[0].get(), allowMeta));
+    const TypeExpr* element = type->args[0].get();
+    Type* elementType = resolveType(type->args[0].get(), allowMeta);
+    checkElementAnnotations(element, elementType);
+    return makeArrayViewType(elementType, hasElementShape(element),
+                             element->hasNumericPower);
   }
   if (type->name == "OrderedMap" && type->args.size() == 2) {
     checkContainerArgument(type->args[0].get(), "map keys");
     checkContainerArgument(type->args[1].get(), "map values");
-    return makeMapType(resolveType(type->args[0].get(), allowMeta),
-                       resolveType(type->args[1].get(), allowMeta), false);
+    const TypeExpr* mapKey = type->args[0].get();
+    const TypeExpr* mapValue = type->args[1].get();
+    Type* keyType = resolveType(type->args[0].get(), allowMeta);
+    Type* valueType = resolveType(type->args[1].get(), allowMeta);
+    checkElementAnnotations(mapKey, keyType);
+    checkElementAnnotations(mapValue, valueType);
+    return makeMapType(keyType, valueType, false, hasElementShape(mapKey),
+                       mapKey->hasNumericPower, hasElementShape(mapValue),
+                       mapValue->hasNumericPower);
   }
   if (type->name == "UnorderedMap" && type->args.size() == 2) {
     checkContainerArgument(type->args[0].get(), "map keys");
     checkContainerArgument(type->args[1].get(), "map values");
-    return makeMapType(resolveType(type->args[0].get(), allowMeta),
-                       resolveType(type->args[1].get(), allowMeta), true);
+    const TypeExpr* mapKey = type->args[0].get();
+    const TypeExpr* mapValue = type->args[1].get();
+    Type* keyType = resolveType(type->args[0].get(), allowMeta);
+    Type* valueType = resolveType(type->args[1].get(), allowMeta);
+    checkElementAnnotations(mapKey, keyType);
+    checkElementAnnotations(mapValue, valueType);
+    return makeMapType(keyType, valueType, true, hasElementShape(mapKey),
+                       mapKey->hasNumericPower, hasElementShape(mapValue),
+                       mapValue->hasNumericPower);
   }
   if (type->name == "OrderedSet" && type->args.size() == 1) {
     checkContainerArgument(type->args[0].get(), "set elements");
-    return makeSetType(resolveType(type->args[0].get(), allowMeta), false);
+    const TypeExpr* element = type->args[0].get();
+    Type* elementType = resolveType(type->args[0].get(), allowMeta);
+    checkElementAnnotations(element, elementType);
+    return makeSetType(elementType, false, hasElementShape(element),
+                       element->hasNumericPower);
   }
   if (type->name == "UnorderedSet" && type->args.size() == 1) {
     checkContainerArgument(type->args[0].get(), "set elements");
-    return makeSetType(resolveType(type->args[0].get(), allowMeta), true);
+    const TypeExpr* element = type->args[0].get();
+    Type* elementType = resolveType(type->args[0].get(), allowMeta);
+    checkElementAnnotations(element, elementType);
+    return makeSetType(elementType, true, hasElementShape(element),
+                       element->hasNumericPower);
   }
   Type* found = nullptr;
   for (auto it = typeScopes_.rbegin(); it != typeScopes_.rend(); ++it) {
@@ -2363,6 +2494,14 @@ bool Checker::targetHasFixAnnotations(const Expr* target) {
       return field->hasFixAnnotations;
     }
   }
+  if (target->kind == ExprKind::Index && target->lhs != nullptr) {
+    Type* container = target->lhs->resolvedType;
+    if (container != nullptr && (container->kind == TypeKind::Array ||
+                                 container->kind == TypeKind::Queue ||
+                                 container->kind == TypeKind::ArrayView)) {
+      return container->elementShapeExplicit;
+    }
+  }
   return false;
 }
 
@@ -2418,7 +2557,13 @@ Type* Checker::resolveType(TypeExpr* type, bool allowMeta) {
                            "array length must be a positive integer literal");
         result = errorType_;
       } else {
-        result = makeArrayType(element, type->arraySize->intValue);
+        const TypeExpr* inner = type->inner.get();
+        result = makeArrayType(
+            element, type->arraySize->intValue,
+            inner != nullptr &&
+                (inner->hasNumericLength || inner->hasNumericRadix ||
+                 inner->hasNumericPower),
+            inner != nullptr && inner->hasNumericPower);
       }
       break;
     }
@@ -4888,6 +5033,25 @@ bool Checker::isSubtype(Type* from, Type* to) const {
   if (from->kind == TypeKind::Array && to->kind == TypeKind::Array) {
     return from->arrayLength == to->arrayLength &&
            isSubtype(from->pointee, to->pointee);
+  }
+  // Containers with the same element storage type are the same type even when
+  // one spelling carried numeric annotations and the other did not (the
+  // annotation only affects literal/push conversion, not identity). Element
+  // pointer identity is required: container element types never co-vary.
+  if (from->kind == TypeKind::Queue && to->kind == TypeKind::Queue) {
+    return from->pointee == to->pointee;
+  }
+  if (from->kind == TypeKind::ArrayView && to->kind == TypeKind::ArrayView) {
+    return from->pointee == to->pointee;
+  }
+  if (from->kind == TypeKind::Map && to->kind == TypeKind::Map) {
+    return from->unordered == to->unordered &&
+           from->alternatives[0] == to->alternatives[0] &&
+           from->alternatives[1] == to->alternatives[1];
+  }
+  if (from->kind == TypeKind::Set && to->kind == TypeKind::Set) {
+    return from->unordered == to->unordered &&
+           from->pointee == to->pointee;
   }
   if ((from->kind == TypeKind::Result && to->kind == TypeKind::Result) ||
       (from->kind == TypeKind::Expect && to->kind == TypeKind::Expect)) {
@@ -7870,7 +8034,18 @@ Type* Checker::checkCall(Expr* expr) {
                              "'" + callee->name + "' takes one argument");
         } else {
           Type* value = checkExpr(expr->args[0].get());
-          requireAssignable(value, baseType->pointee, expr->args[0]->span,
+          bool coercedFixLiteral = false;
+          if (baseType->pointee != nullptr &&
+              baseType->pointee->kind == TypeKind::Fix) {
+            coercedFixLiteral = coerceFractionLiteral(
+                expr->args[0].get(), baseType->pointee,
+                baseType->elementPowerExplicit, expr->args[0]->span);
+            applyFixTargetContext(expr->args[0].get(), baseType->pointee,
+                                  baseType->elementShapeExplicit,
+                                  expr->args[0]->span);
+          }
+          requireAssignable(coercedFixLiteral ? baseType->pointee : value,
+                            baseType->pointee, expr->args[0]->span,
                             "set element");
         }
         expr->resolvedType =
@@ -7889,18 +8064,37 @@ Type* Checker::checkCall(Expr* expr) {
     if (baseType != nullptr && baseType->kind == TypeKind::Map) {
       Type* keyType = baseType->alternatives[0];
       Type* valueType = baseType->alternatives[1];
-      if (callee->name == "set") {
+      const auto checkKey = [&](Expr* argument) {
+        Type* key = checkExpr(argument);
+        bool coercedKey = false;
+        if (keyType != nullptr && keyType->kind == TypeKind::Fix) {
+          coercedKey = coerceFractionLiteral(
+              argument, keyType, baseType->keyPowerExplicit, argument->span);
+          applyFixTargetContext(argument, keyType,
+                                baseType->keyShapeExplicit, argument->span);
+        }
+        requireAssignable(coercedKey ? keyType : key, keyType, argument->span,
+                          "map key");
+      };
+      if (callee->name == "set" || callee->name == "insert") {
         if (expr->args.size() != 2) {
           diagnostics_.error(expr->span, "E2005",
-                             "'set' takes a key and a value");
+                             "'" + callee->name +
+                                 "' takes a key and a value");
         } else {
-          Type* key = checkExpr(expr->args[0].get());
+          checkKey(expr->args[0].get());
           Type* value = checkExpr(expr->args[1].get());
-          requireAssignable(key, keyType, expr->args[0]->span, "map key");
-          applyFixTargetContext(expr->args[1].get(), valueType,
-                                /*targetExplicit=*/false, expr->args[1]->span);
-          requireAssignable(value, valueType, expr->args[1]->span,
-                            "map value");
+          bool coercedFixLiteral = false;
+          if (valueType != nullptr && valueType->kind == TypeKind::Fix) {
+            coercedFixLiteral = coerceFractionLiteral(
+                expr->args[1].get(), valueType,
+                baseType->elementPowerExplicit, expr->args[1]->span);
+            applyFixTargetContext(expr->args[1].get(), valueType,
+                                  baseType->elementShapeExplicit,
+                                  expr->args[1]->span);
+          }
+          requireAssignable(coercedFixLiteral ? valueType : value, valueType,
+                            expr->args[1]->span, "map value");
         }
         expr->resolvedType = voidType_;
         return voidType_;
@@ -7910,8 +8104,7 @@ Type* Checker::checkCall(Expr* expr) {
           diagnostics_.error(expr->span, "E2005",
                              "'get' takes one key");
         } else {
-          Type* key = checkExpr(expr->args[0].get());
-          requireAssignable(key, keyType, expr->args[0]->span, "map key");
+          checkKey(expr->args[0].get());
         }
         Type* pointer = makePointerType(valueType);
         expr->resolvedType = pointer;
@@ -7922,8 +8115,7 @@ Type* Checker::checkCall(Expr* expr) {
           diagnostics_.error(expr->span, "E2005",
                              "'" + callee->name + "' takes one key");
         } else {
-          Type* key = checkExpr(expr->args[0].get());
-          requireAssignable(key, keyType, expr->args[0]->span, "map key");
+          checkKey(expr->args[0].get());
         }
         expr->resolvedType =
             callee->name == "contains" ? boolType_ : voidType_;
@@ -7992,7 +8184,9 @@ Type* Checker::checkCall(Expr* expr) {
           diagnostics_.error(expr->span, "E2005",
                              "'view' takes no arguments");
         }
-        Type* view = makeArrayViewType(baseType->pointee);
+        Type* view = makeArrayViewType(
+            baseType->pointee, baseType->elementShapeExplicit,
+            baseType->elementPowerExplicit);
         expr->resolvedType = view;
         return view;
       }
@@ -8002,10 +8196,18 @@ Type* Checker::checkCall(Expr* expr) {
                              "'" + callee->name + "' takes one argument");
         } else {
           Type* value = checkExpr(expr->args[0].get());
-          applyFixTargetContext(expr->args[0].get(), baseType->pointee,
-                                /*targetExplicit=*/false, expr->args[0]->span);
-          requireAssignable(value, baseType->pointee, expr->args[0]->span,
-                            "queue element");
+          Type* element = baseType->pointee;
+          bool coercedFixLiteral = false;
+          if (element != nullptr && element->kind == TypeKind::Fix) {
+            coercedFixLiteral = coerceFractionLiteral(
+                expr->args[0].get(), element, baseType->elementPowerExplicit,
+                expr->args[0]->span);
+            applyFixTargetContext(expr->args[0].get(), element,
+                                  baseType->elementShapeExplicit,
+                                  expr->args[0]->span);
+          }
+          requireAssignable(coercedFixLiteral ? element : value, element,
+                            expr->args[0]->span, "queue element");
         }
         expr->resolvedType = voidType_;
         return voidType_;
@@ -9079,15 +9281,20 @@ void Checker::checkStmt(Stmt* stmt) {
         } else {
           for (const auto& element : stmt->expr->args) {
             Type* elementType = checkExpr(element.get());
-            // A fix element copy follows the same rule as a variable copy:
-            // identical canonical shapes need no annotation and a shape change
-            // requires one (the container element type cannot carry one here,
-            // so a shape change is rejected as E2109 instead of silently
-            // converting through the C++ converting constructor).
-            applyFixTargetContext(element.get(), type->pointee,
-                                  /*targetExplicit=*/false, element->span);
-            requireAssignable(elementType, type->pointee, element->span,
-                              "array element");
+            // A container element annotation is an explicit target: literals
+            // are encoded at the element shape and a differently shaped fix
+            // value converts. Without one, a shape change is still E2109.
+            bool elementCoerced = false;
+            if (type->pointee != nullptr &&
+                type->pointee->kind == TypeKind::Fix) {
+              elementCoerced = coerceFractionLiteral(
+                  element.get(), type->pointee, type->elementPowerExplicit,
+                  element->span);
+              applyFixTargetContext(element.get(), type->pointee,
+                                    type->elementShapeExplicit, element->span);
+            }
+            requireAssignable(elementCoerced ? type->pointee : elementType,
+                              type->pointee, element->span, "array element");
             checkClosureEscape(element.get(),
                                "be stored in a container literal");
           }

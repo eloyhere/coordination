@@ -1,0 +1,9 @@
+// Without an element annotation, pushing a value of a different fix shape is
+// still the E2109 conversion error: only an explicit @Length/@Radix/@Power on
+// the target (here the container element type) authorizes a shape change.
+integer main() {
+    Array<fix> values = [1];
+    @Power(2) fix price = 1.5;
+    values.pushBack(price);
+    return 0;
+}

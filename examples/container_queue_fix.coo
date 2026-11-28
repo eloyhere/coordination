@@ -1,0 +1,17 @@
+// Array is the queue container: pushFront/pushBack/popFront/popBack preserve
+// the @Length(128) fix element shape, and index reads return that shape.
+integer main() {
+    Array<@Length(128) fix> big;
+    @Length(128) @Power(2) fix huge = 1000000000000000000.0;
+    big.pushBack(huge);
+    big.pushFront(2);
+    print(big.length());
+    print(big[0]);
+    print(big[1]);
+
+    @Length(128) fix popped = big.popFront();
+    print(popped);
+    print(big.popBack());
+    print(big.isEmpty());
+    return 0;
+}

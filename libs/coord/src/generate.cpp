@@ -8380,7 +8380,7 @@ void CppEmitter::emitExpr(const Expr* expr) {
           callee->lhs != nullptr && callee->lhs->resolvedType != nullptr &&
           callee->lhs->resolvedType->kind == TypeKind::Map) {
         const std::string& name = callee->name;
-        if (name == "set" && expr->args.size() == 2) {
+        if ((name == "set" || name == "insert") && expr->args.size() == 2) {
           out_ << '(';
           emitExpr(callee->lhs.get());
           out_ << ").insert_or_assign(";

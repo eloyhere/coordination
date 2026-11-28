@@ -727,6 +727,22 @@ TypeExprPtr Parser::parseUnionType(bool allowRef) {
 }
 
 TypeExprPtr Parser::parseType(bool allowRef) {
+  // Type positions may carry leading numeric annotations, notably inside a
+  // generic argument list: `Array<@Power(2) fix>`. Only the numeric built-ins
+  // are meaningful on a type; other annotations stay declaration-level.
+  if (check(TokKind::At)) {
+    std::vector<AnnotationUse> annotations = parseAnnotations();
+    for (const AnnotationUse& use : annotations) {
+      if (use.name != "Length" && use.name != "Radix" &&
+          use.name != "Power") {
+        errorAt(use.span,
+                "only @Length, @Radix and @Power may annotate a type");
+      }
+    }
+    TypeExprPtr annotated = parseType(allowRef);
+    bindNumericAnnotations(annotations, annotated.get());
+    return annotated;
+  }
   if (match(TokKind::KwConst)) {
     TypeExprPtr base = parsePrimaryType();
     if (allowRef && match(TokKind::Amp)) {

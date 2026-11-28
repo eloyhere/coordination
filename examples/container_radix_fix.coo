@@ -1,0 +1,22 @@
+// @Radix selects the element's raw scale base and print base. The Array
+// element annotation makes every literal, index write and pushBack use the
+// @Radix(2) @Power(16) fix shape.
+integer main() {
+    Array<@Radix(2) @Power(16) fix> samples = [0.5, 0.25];
+    print(samples[0]);
+    print(samples[1]);
+
+    samples.pushBack(0.125);
+    print(samples[2]);
+
+    samples[0] = 0.75;
+    print(samples[0]);
+
+    @Radix(2) @Power(16) fix total = 0.0;
+    for value in samples {
+        total = total + value;
+    }
+    print(total);
+    print(samples.length());
+    return 0;
+}

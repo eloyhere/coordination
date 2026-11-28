@@ -1,0 +1,8 @@
+// Containers of different fix element shapes are different types: assigning
+// Array<@Power(2) fix> to Array<@Power(4) fix> is not an implicit conversion
+// (E2005). Convert through values carrying an explicit target annotation.
+integer main() {
+    Array<@Power(2) fix> coarse = [1.5];
+    Array<@Power(4) fix> fine = coarse;
+    return 0;
+}

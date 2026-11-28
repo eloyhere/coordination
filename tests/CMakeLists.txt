@@ -964,6 +964,74 @@ add_test(NAME coord_e2e_fix_container_error
     -DEXPECT_SUBSTRING=E2109
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
+# --- Container element numeric annotations ----------------------------------
+# A container element type may carry @Length/@Radix/@Power. Literals, index
+# writes, pushFront/pushBack, for-in and map set/get all use the annotated
+# element shape; an unannotated element keeps the E2109 rule.
+add_test(NAME coord_e2e_container_array_fix
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_array_fix.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_array_fix
+    -DEXPECTED=1.5|2.5|1.25|3.75|4.5|4|12|4.5|1.25|2
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_container_queue_fix
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_queue_fix.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_queue_fix
+    -DEXPECTED=2|2|1000000000000000000|2|1000000000000000000|true
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_container_map_fix
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_map_fix.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_map_fix
+    -DEXPECTED=3|true|1.5|2.25|3.5|2|false|true|1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_container_radix_fix
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_radix_fix.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_radix_fix
+    -DEXPECTED=0.1|0.01|0.001|0.11|1.001|3
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_container_element_annotation_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_element_annotation_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_element_annotation_error
+    -DEXPECT_SUBSTRING=E2101
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_container_element_length_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_element_length_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_element_length_error
+    -DEXPECT_SUBSTRING=E2057
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_container_shape_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_shape_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_shape_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_container_push_shape_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/container_push_shape_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_container_push_shape_error
+    -DEXPECT_SUBSTRING=E2109
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_determinism_reflection
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

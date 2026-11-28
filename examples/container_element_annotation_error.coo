@@ -1,0 +1,7 @@
+// Numeric annotations are only valid on numeric element types. @Power on a
+// string element reports E2101 (the same code a declaration-level annotation
+// on a non-numeric type produces).
+integer main() {
+    Array<@Power(2) string> names;
+    return 0;
+}

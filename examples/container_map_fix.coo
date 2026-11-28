@@ -1,0 +1,27 @@
+// Map values may carry numeric annotations. set()/insert() store at the
+// element shape: literals are encoded there and a differently shaped fix value
+// converts, while get() returns the annotated value type.
+integer main() {
+    OrderedMap<string, @Power(4) fix> table;
+    table.set("price", 1.5);
+    @Power(2) fix coarse = 2.25;
+    table.set("fine", coarse);
+    table.insert("copy", 3.5);
+
+    print(table.length());
+    print(table.contains("price"));
+    @Power(4) fix fallback = 0.0;
+    print(table.get("price").orElse(fallback));
+    print(table.get("fine").orElse(fallback));
+    print(table.get("copy").orElse(fallback));
+
+    table.remove("price");
+    print(table.length());
+    print(table.get("price").isPresent());
+
+    UnorderedMap<string, @Power(2) fix> unordered;
+    unordered.insert("x", 0.5);
+    print(unordered.contains("x"));
+    print(unordered.length());
+    return 0;
+}
