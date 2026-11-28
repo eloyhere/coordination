@@ -1326,7 +1326,7 @@ coorc CLI
 | `file` | `File`、`Path`、`Directory`、`FileStream` |
 | `atomic` | `Atomic<T>`、`MemoryOrder` |
 | `thread` | `Thread`、`Mutex<T>`、`MutexGuard<T>`、`Channel<T>`、`ChannelClosed` |
-| `reflection` | `Reflection`、`Reflector<T>`、`Proxy<T,H>`、`ProxyHandler` |
+| `reflection` | `Reflection`、`Reflector<T>`、`ProxyHandler` |
 | `time` | `Instant`、`Duration`、`Clock` |
 | `mathematics` | `Vector2/3/4`、`Matrix`、标量数学函数 |
 | `random` | `Random`、`SplitMix64`、`Xoshiro256`、`UniformInt`、`UniformFloat` |
@@ -1569,7 +1569,6 @@ void additionWorks() {
 | --- | --- |
 | `Reflection` | 静态反射入口 |
 | `Reflector<T>` | 类型化反射视图，包装内建 `reflector<T>` |
-| `Proxy<T,H>` | 代理包装，包装内建 `proxy`；`H` 实现 `ProxyHandler` |
 | `ProxyHandler` | trap 接口；运行期代理的行为定义 |
 
 ```coo
@@ -1584,7 +1583,7 @@ for field in r.fields() { Println(field.name()); }
 
 - `describe<T>()`、`membersOf<T>()`、`annotationsOf<T>()`、`annotationOf<A,T>()`、`sizeOf<T>()`、`alignOf<T>()`；仅编译期可用，`Reflection` 不能作为运行期字段/参数类型（`E2009`）。
 - `Reflector<T>`：`name()`、`kind()`、`fields()`、`methods()`、`annotations()`、`size()`、`align()`、`construct(args...)`、`invoke(method, args...)`；成员访问静态检查，拼错名字是编译错误；`construct`/`invoke` 受访问控制约束。
-- `Proxy<T,H>` 是**独立包装类型**，不改变 `T` 的布局/ABI；`Proxy.make(value, handler)` 构造；Java Optional 风格 `isPresent()`/`isEmpty()`/`get()`/`unwrap()`；不是 `T` 的子类型。
+- 不存在**独立的 `Proxy<T,H>` 包装类型**。代理是由 `@Proxy(Handler[, Policy])` 选择的编译期调用点重写，不改变目标类型、成员集、布局或 ABI。`Proxy`/`Proxy.make` 不属于当前库 API。
 - `ProxyHandler` 声明 `get/set/has/deleteProperty/keys/call/construct/destructure`；未实现的方法使用默认实现（直接转发）。`@Proxy` + `@Get/@Set/...` 与接口是同一套 trap 的两种写法：注解适合编译期，接口适合运行期/`@Retention` 代理。handler 状态放在旁路存储，不进入目标对象布局。
 - `ProxyHandler` 子接口：`MethodProxyHandler`、`DestructureProxyHandler`、`ConstructureProxyHandler`、`ClassProxyHandler`、`ObjectProxyHandler`、`FunctionProxyHandler`。它们都继承 `ProxyHandler`；支持 `interface X extends ProxyHandler`，实现任一子接口即满足 `@Proxy` 的 handler 要求。
 
@@ -1632,7 +1631,7 @@ interface Error {
 
 ### 7.17 里程碑与待决
 
-**P5 首批验收**：`Array`/`OrderedMap`/`UnorderedMap` + 迭代协议 + 字面量/切片/for-in；`@Unique`/`@Share`/`@Optional` + `Shared` + `Allocator`；`string` 字节索引 + `chars()` + `f"..."` + `StringBuilder`；Reader/Writer/Stream/File/Path，LF 归一；Thread/Mutex/Channel/Atomic；`Reflection`/`Reflector<T>`/`Proxy<T,H>`/`ProxyHandler`；`@Test` + `coorc test`；`Instant`/`Duration`、基础数学、`Random`。
+**P5 首批验收**：`Array`/`OrderedMap`/`UnorderedMap` + 迭代协议 + 字面量/切片/for-in；`@Unique`/`@Share`/`@Optional` + `Shared` + `Allocator`；`string` 字节索引 + `chars()` + `f"..."` + `StringBuilder`；Reader/Writer/Stream/File/Path，LF 归一；Thread/Mutex/Channel/Atomic；`Reflection`/`Reflector<T>`/`@Proxy`/`ProxyHandler`；`@Test` + `coorc test`；`Instant`/`Duration`、基础数学、`Random`。
 
 **待决**：未绑定实例方法引用与重载/歧义解析策略；`OrderedMap` 底层（B-tree vs 有序数组）；`Span<T>`/`ArrayView<T>`/`StringView` 是否合并；`Format`/`f"..."` 占位符语法与本地化；测试并行/fixture/benchmark；自定义 Allocator 是否进入容器泛型；`@Native` C++ ABI 稳定范围与平台 shim 组织。
 

@@ -1326,7 +1326,7 @@ Top-level modules are peers without a `std.` prefix:
 | `file` | `File`, `Path`, `Directory`, `FileStream` |
 | `atomic` | `Atomic<T>`, `MemoryOrder` |
 | `thread` | `Thread`, `Mutex<T>`, `MutexGuard<T>`, `Channel<T>`, `ChannelClosed` |
-| `reflection` | `Reflection`, `Reflector<T>`, `Proxy<T,H>`, `ProxyHandler` |
+| `reflection` | `Reflection`, `Reflector<T>`, `ProxyHandler` |
 | `time` | `Instant`, `Duration`, `Clock` |
 | `mathematics` | `Vector2/3/4`, `Matrix`, scalar math functions |
 | `random` | `Random`, `SplitMix64`, `Xoshiro256`, `UniformInt`, `UniformFloat` |
@@ -1608,7 +1608,6 @@ void additionWorks() {
 | --- | --- |
 | `Reflection` | Static reflection entry |
 | `Reflector<T>` | Typed reflection view over the built-in `reflector<T>` |
-| `Proxy<T,H>` | Proxy wrapper over the built-in `proxy`; `H` implements `ProxyHandler` |
 | `ProxyHandler` | Trap interface; runtime proxy behavior |
 
 ```coo
@@ -1623,7 +1622,7 @@ for field in r.fields() { Println(field.name()); }
 
 - `describe<T>()`, `membersOf<T>()`, `annotationsOf<T>()`, `annotationOf<A,T>()`, `sizeOf<T>()`, `alignOf<T>()`; compile-time only — `Reflection` cannot be a runtime field/parameter type (`E2009`).
 - `Reflector<T>`: `name()`, `kind()`, `fields()`, `methods()`, `annotations()`, `size()`, `align()`, `construct(args...)`, `invoke(method, args...)`; member access is statically checked, so typos are compile errors; `construct`/`invoke` respect access control.
-- `Proxy<T,H>` is a **separate wrapper type** that changes neither layout nor ABI of `T`; constructed with `Proxy.make(value, handler)`; Java-Optional-style `isPresent()`/`isEmpty()`/`get()`/`unwrap()`; not a subtype of `T`.
+- There is **no separate `Proxy<T,H>` wrapper type**. Proxies are a compile-time call-site rewrite selected by `@Proxy(Handler[, Policy])`; they change neither the target's type, member set, layout nor ABI. `Proxy`/`Proxy.make` are not part of the current library API.
 - `ProxyHandler` declares `get/set/has/deleteProperty/keys/call/construct/destructure`; unimplemented methods default to direct forwarding. `@Proxy` + `@Get/@Set/...` and the interface are two spellings of the same traps: annotations for compile time, the interface for runtime/`@Retention` proxies. Handler state lives in side storage, never in target layout.
 - `ProxyHandler` subinterfaces: `MethodProxyHandler`, `DestructureProxyHandler`, `ConstructureProxyHandler`, `ClassProxyHandler`, `ObjectProxyHandler`, `FunctionProxyHandler`. Each extends `ProxyHandler`; `interface X extends ProxyHandler` is supported, and implementing any subinterface satisfies the `@Proxy` handler requirement.
 
@@ -1671,7 +1670,7 @@ interface Error {
 
 ### 7.17 Milestones and Open Questions
 
-**P5 first acceptance**: `Array`/`OrderedMap`/`UnorderedMap` + iteration + literals/slicing/for-in; `@Unique`/`@Share`/`@Optional` + `Shared` + `Allocator`; `string` byte indexing + `chars()` + `f"..."` + `StringBuilder`; Reader/Writer/Stream/File/Path with LF normalization; Thread/Mutex/Channel/Atomic; `Reflection`/`Reflector<T>`/`Proxy<T,H>`/`ProxyHandler`; `@Test` + `coorc test`; `Instant`/`Duration`, basic math, `Random`.
+**P5 first acceptance**: `Array`/`OrderedMap`/`UnorderedMap` + iteration + literals/slicing/for-in; `@Unique`/`@Share`/`@Optional` + `Shared` + `Allocator`; `string` byte indexing + `chars()` + `f"..."` + `StringBuilder`; Reader/Writer/Stream/File/Path with LF normalization; Thread/Mutex/Channel/Atomic; `Reflection`/`Reflector<T>`/`@Proxy`/`ProxyHandler`; `@Test` + `coorc test`; `Instant`/`Duration`, basic math, `Random`.
 
 **Open**: method-reference syntax and overload resolution; `OrderedMap` backing store (B-tree vs sorted array); whether `Span<T>`/`ArrayView<T>`/`StringView` merge; `Format`/`f"..."` placeholder grammar and localization; test parallelism/fixtures/benchmarks; whether custom allocators enter container generics; the stable range of the `@Native` C++ ABI and platform shim organization.
 
