@@ -1047,6 +1047,81 @@ add_test(NAME coord_e2e_proxy_annotation
     -DEXPECTED=get|value|7|call|run|run
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
+# Method-level @Proxy: the trap wraps only the annotated method's call sites,
+# keeps parameters/returns, expands for annotation and runtime handlers, and
+# stacks inside a class-level @Proxy (method trap first, then class trap).
+add_test(NAME coord_e2e_proxy_method_call
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_call.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_call
+    -DEXPECTED=call|bump|call|bump|2|0
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_method_values
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_values.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_values
+    -DEXPECTED=call|add|5|call|label|value:x
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_method_stacking
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_stacking.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_stacking
+    -DEXPECTED=method|run|class|run|run|class|status|status
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_method_handler_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_handler_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_handler_error
+    -DEXPECT_SUBSTRING=E2074
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_method_no_call_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_no_call_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_no_call_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_method_constructor_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_constructor_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_constructor_error
+    -DEXPECT_SUBSTRING=E2040
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_method_destructor_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_destructor_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_destructor_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_method_virtual_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_virtual_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_virtual_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_method_interface_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_method_interface_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_method_interface_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_proxy_runtime_method
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

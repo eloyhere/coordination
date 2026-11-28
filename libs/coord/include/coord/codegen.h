@@ -85,6 +85,17 @@ private:
   [[nodiscard]] const Param* paramOf(const Decl* callable,
                                      const std::string& name) const;
   [[nodiscard]] const Decl* callableOf(const Expr* callee) const;
+  /// True when a method receiver is held by a raw pointer or an owning
+  /// `@Unique`/`@Share` local, field or parameter, so the generated call uses
+  /// `->` instead of `.`.
+  [[nodiscard]] bool receiverUsesArrow(const Expr* receiver) const;
+  /// Emits the object identity used as the runtime proxy handler side-storage
+  /// key: `__self` for a raw pointer, `__self.get()` for a smart pointer and
+  /// `&__self` for a value receiver.
+  void emitProxyTargetKey(const Expr* receiver, bool arrow);
+  /// Emits call arguments, wrapping `@Unique`/`@Share` construction arguments
+  /// and moving matching smart locals. Shared by direct and proxy call sites.
+  void emitCallArguments(const Decl* callable, const Expr& call);
   [[nodiscard]] std::string trapCallName(const Decl* owner,
                                          const Decl& trap) const;
   [[nodiscard]] bool isProxyField(const Decl* owner,

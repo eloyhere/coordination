@@ -1,0 +1,22 @@
+// A constructor is not a call site that can carry a method proxy; @Proxy is
+// rejected on constructors with E2040. Construction hooks belong to a
+// class-level @Proxy and its @Construct trap.
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print(method);
+    }
+}
+
+class Service {
+public:
+    @Proxy(Trace)
+    Service() {}
+}
+
+integer main() {
+    Service service;
+    return 0;
+}

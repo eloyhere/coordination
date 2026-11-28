@@ -1,0 +1,39 @@
+// A method-level @Proxy wraps only that method's calls. The handler is an
+// annotation, so the @Call trap is compile-time code and no proxy object or
+// layout change is introduced. Other methods of the class stay untouched.
+@Target(method)
+annotation Trace implements ProxyHandler {
+    @Call
+    void onCall(string method) {
+        print("call");
+        print(method);
+    }
+}
+
+class Counter {
+public:
+    integer value;
+
+    Counter() {
+        value = 0;
+    }
+
+    @Proxy(Trace)
+    void bump() {
+        value = value + 1;
+    }
+
+    void reset() {
+        value = 0;
+    }
+}
+
+integer main() {
+    Counter counter;
+    counter.bump();
+    counter.bump();
+    print(counter.value);
+    counter.reset();
+    print(counter.value);
+    return 0;
+}

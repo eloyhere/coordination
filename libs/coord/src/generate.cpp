@@ -7990,86 +7990,71 @@ void CppEmitter::emitExpr(const Expr* expr) {
             break;
           }
         }
-        const Decl* proxyMethod = nullptr;
-        for (const auto& member : owner->members) {
-          if (member->kind == DeclKind::Method &&
-              member->name == callee->name && member->isProxy &&
-              member->params.size() == expr->args.size()) {
-            proxyMethod = member.get();
-            break;
-          }
-        }
-        if (proxyMethod != nullptr) {
-          const Decl* handlerDecl = nullptr;
-          for (const auto& candidate : module_.decls) {
-            if (candidate->kind == DeclKind::Class &&
-                candidate->name == proxyMethod->proxyHandler) {
-              handlerDecl = candidate.get();
-              break;
-            }
-          }
-          const Decl* trap = nullptr;
-          if (handlerDecl != nullptr) {
-            for (const auto& member : handlerDecl->members) {
-              if (member->kind != DeclKind::Method) {
-                continue;
-              }
-              for (const AnnotationUse& use : member->annotations) {
-                if (use.name == "Call") {
-                  trap = member.get();
-                }
+        const Decl* proxyMethod = expr->proxyCallMethod;
+        if (proxyMethod != nullptr && expr->proxyCallHandler != nullptr &&
+            expr->proxyCallTrap != nullptr) {
+          const Decl* handlerDecl = expr->proxyCallHandler;
+          const Decl* trap = expr->proxyCallTrap;
+          const Decl* classTrap = proxyInstanceTrap(owner, "Call");
+          const Decl* classHandler = nullptr;
+          if (classTrap != nullptr) {
+            for (const auto& candidate : module_.decls) {
+              if (candidate->kind == DeclKind::Class &&
+                  candidate->name == owner->proxyHandler) {
+                classHandler = candidate.get();
+                break;
               }
             }
           }
-          if (trap != nullptr) {
-            const bool isVoid = proxyMethod->type == nullptr ||
-                                proxyMethod->type->name == "void";
-            const bool isPointer =
-                callee->lhs->resolvedType->kind == TypeKind::Pointer;
-            out_ << "([&]() { auto&& __self = ";
-            emitExpr(callee->lhs.get());
-            out_ << "; ";
-            if (trap->isStatic) {
-              out_ << sanitize(handlerDecl->name) << "::";
-            } else {
-              out_ << sanitize(handlerDecl->name)
-                   << "& __proxy = coord_rt::proxyHandler<"
-                   << sanitize(handlerDecl->name) << ">((const void*)";
-              if (isPointer) {
-                out_ << "__self";
-              } else {
-                out_ << "&__self";
-              }
-              out_ << "); __proxy.";
+          const bool isVoid = proxyMethod->type == nullptr ||
+                              proxyMethod->type->name == "void";
+          const bool arrow = receiverUsesArrow(callee->lhs.get());
+          const auto emitTrap = [&](const Decl* handler, const Decl* callTrap,
+                                    const char* proxyName) {
+            if (handler == nullptr || callTrap == nullptr) {
+              return;
             }
-            out_ << sanitize(trap->name) << '(';
-            if (!trap->params.empty()) {
+            if (handler->kind == DeclKind::Annotation) {
+              out_ << trapCallName(handler, *callTrap) << '(';
+              if (!callTrap->params.empty()) {
+                out_ << '"' << escapeString(proxyMethod->name) << '"';
+              }
+              out_ << "); ";
+              return;
+            }
+            out_ << sanitize(handler->name) << "& " << proxyName << " = "
+                 << "coord_rt::proxyHandler<" << sanitize(handler->name)
+                 << ">((const void*)";
+            emitProxyTargetKey(callee->lhs.get(), arrow);
+            out_ << "); " << proxyName << '.' << sanitize(callTrap->name)
+                 << '(';
+            if (!callTrap->params.empty()) {
               out_ << '"' << escapeString(proxyMethod->name) << '"';
             }
             out_ << "); ";
-            if (isVoid) {
-              out_ << "__self" << (isPointer ? "->" : ".")
-                   << sanitize(callee->name) << '(';
-              for (std::size_t i = 0; i < expr->args.size(); ++i) {
-                if (i != 0) {
-                  out_ << ", ";
-                }
-                emitExpr(expr->args[i].get());
-              }
-              out_ << "); }())";
-            } else {
-              out_ << "auto __result = __self" << (isPointer ? "->" : ".")
-                   << sanitize(callee->name) << '(';
-              for (std::size_t i = 0; i < expr->args.size(); ++i) {
-                if (i != 0) {
-                  out_ << ", ";
-                }
-                emitExpr(expr->args[i].get());
-              }
-              out_ << "); return __result; }())";
-            }
-            return;
+          };
+          out_ << "([&]() " << (isVoid ? "" : "-> decltype(auto) ")
+               << "{ auto&& __self = ";
+          emitExpr(callee->lhs.get());
+          out_ << "; ";
+          // Expansion order is method inside class: the method-level trap is
+          // the narrowest target and runs first, then a class-level runtime
+          // @Call trap. A class-level compile-time @Call trap is emitted once
+          // inside the method body, after this call site transfers control.
+          emitTrap(handlerDecl, trap, "__methodProxy");
+          emitTrap(classHandler, classTrap, "__classProxy");
+          if (isVoid) {
+            out_ << "__self" << (arrow ? "->" : ".")
+                 << sanitize(callee->name) << '(';
+            emitCallArguments(proxyMethod, *expr);
+            out_ << "); }())";
+          } else {
+            out_ << "return __self" << (arrow ? "->" : ".")
+                 << sanitize(callee->name) << '(';
+            emitCallArguments(proxyMethod, *expr);
+            out_ << "); }())";
           }
+          return;
         }
         if (owner->isProxy && !owner->proxyHandler.empty()) {
           const Decl* handlerDecl = nullptr;
@@ -8696,38 +8681,7 @@ void CppEmitter::emitExpr(const Expr* expr) {
       }
       out_ << '(';
       const Decl* callable = callableOf(callee);
-      for (std::size_t i = 0; i < expr->args.size(); ++i) {
-        if (i != 0) {
-          out_ << ", ";
-        }
-        const Param* parameter =
-            callable != nullptr && i < callable->params.size()
-                ? &callable->params[i]
-                : nullptr;
-        if (parameter != nullptr &&
-            (parameter->isUnique || parameter->isShare) &&
-            expr->args[i]->kind == ExprKind::Call &&
-            expr->args[i]->lhs != nullptr &&
-            expr->args[i]->lhs->kind == ExprKind::Name) {
-          out_ << (parameter->isUnique ? "std::make_unique<"
-                                       : "coord_rt::makeShared<")
-               << sanitize(expr->args[i]->lhs->name) << ">(";
-          for (std::size_t j = 0; j < expr->args[i]->args.size(); ++j) {
-            if (j != 0) {
-              out_ << ", ";
-            }
-            emitExpr(expr->args[i]->args[j].get());
-          }
-          out_ << ')';
-        } else if (parameter != nullptr &&
-                   (parameter->isUnique || parameter->isShare) &&
-                   expr->args[i]->kind == ExprKind::Name &&
-                   smartLocals_.count(expr->args[i]->name) != 0) {
-          out_ << "std::move(" << sanitize(expr->args[i]->name) << ')';
-        } else {
-          emitExpr(expr->args[i].get());
-        }
-      }
+      emitCallArguments(callable, *expr);
       out_ << ')';
       return;
     }
@@ -9012,6 +8966,89 @@ const Decl* CppEmitter::callableOf(const Expr* callee) const {
     }
   }
   return nullptr;
+}
+
+bool CppEmitter::receiverUsesArrow(const Expr* receiver) const {
+  if (receiver == nullptr) {
+    return false;
+  }
+  if (receiver->resolvedType != nullptr &&
+      receiver->resolvedType->kind == TypeKind::Pointer) {
+    return true;
+  }
+  if (receiver->kind == ExprKind::Name) {
+    if (smartLocals_.count(receiver->name) != 0) {
+      return true;
+    }
+    const Decl* field = fieldOf(currentClassDecl_, receiver->name);
+    if (field != nullptr && (field->isUnique || field->isShare)) {
+      return true;
+    }
+    const Param* param = paramOf(currentCallable_, receiver->name);
+    return param != nullptr && (param->isUnique || param->isShare);
+  }
+  if (receiver->kind == ExprKind::Member) {
+    const Decl* field = nullptr;
+    if (receiver->lhs != nullptr && receiver->lhs->kind == ExprKind::Name) {
+      field = fieldOf(currentClassDecl_, receiver->lhs->name);
+    } else if (receiver->lhs != nullptr &&
+               receiver->lhs->kind == ExprKind::This) {
+      field = fieldOf(currentClassDecl_, receiver->name);
+    } else if (receiver->lhs != nullptr &&
+               receiver->lhs->resolvedType != nullptr &&
+               receiver->lhs->resolvedType->decl != nullptr) {
+      field = fieldOf(receiver->lhs->resolvedType->decl, receiver->name);
+    }
+    return field != nullptr && (field->isUnique || field->isShare);
+  }
+  return false;
+}
+
+void CppEmitter::emitProxyTargetKey(const Expr* receiver, bool arrow) {
+  const bool rawPointer =
+      receiver != nullptr && receiver->resolvedType != nullptr &&
+      receiver->resolvedType->kind == TypeKind::Pointer;
+  if (rawPointer) {
+    out_ << "__self";
+  } else if (arrow) {
+    out_ << "__self.get()";
+  } else {
+    out_ << "&__self";
+  }
+}
+
+void CppEmitter::emitCallArguments(const Decl* callable, const Expr& call) {
+  for (std::size_t i = 0; i < call.args.size(); ++i) {
+    if (i != 0) {
+      out_ << ", ";
+    }
+    const Param* parameter =
+        callable != nullptr && i < callable->params.size()
+            ? &callable->params[i]
+            : nullptr;
+    if (parameter != nullptr && (parameter->isUnique || parameter->isShare) &&
+        call.args[i]->kind == ExprKind::Call &&
+        call.args[i]->lhs != nullptr &&
+        call.args[i]->lhs->kind == ExprKind::Name) {
+      out_ << (parameter->isUnique ? "std::make_unique<"
+                                   : "coord_rt::makeShared<")
+           << sanitize(call.args[i]->lhs->name) << ">(";
+      for (std::size_t j = 0; j < call.args[i]->args.size(); ++j) {
+        if (j != 0) {
+          out_ << ", ";
+        }
+        emitExpr(call.args[i]->args[j].get());
+      }
+      out_ << ')';
+    } else if (parameter != nullptr &&
+               (parameter->isUnique || parameter->isShare) &&
+               call.args[i]->kind == ExprKind::Name &&
+               smartLocals_.count(call.args[i]->name) != 0) {
+      out_ << "std::move(" << sanitize(call.args[i]->name) << ')';
+    } else {
+      emitExpr(call.args[i].get());
+    }
+  }
 }
 
 bool CppEmitter::proxyRuntime(const Decl* owner) const {

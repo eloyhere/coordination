@@ -1,0 +1,23 @@
+// A destructor has no source call site to wrap, so @Proxy on it is rejected
+// with E2063 instead of being silently ignored.
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print(method);
+    }
+}
+
+class Service {
+public:
+    Service() {}
+
+    @Proxy(Trace)
+    ~Service() {}
+}
+
+integer main() {
+    Service service;
+    return 0;
+}

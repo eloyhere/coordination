@@ -1,0 +1,24 @@
+// A method-level @Proxy needs a @Call trap: no other trap fires at a call site,
+// so a handler with only @Get would leave the annotated call unchanged. This is
+// rejected with E2063 rather than silently ignored.
+@Target(method)
+annotation Trace implements ProxyHandler {
+    @Get
+    void onGet(string field) {
+        print(field);
+    }
+}
+
+class Service {
+public:
+    @Proxy(Trace)
+    void run() {
+        print("run");
+    }
+}
+
+integer main() {
+    Service service;
+    service.run();
+    return 0;
+}

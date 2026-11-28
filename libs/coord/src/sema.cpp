@@ -2869,6 +2869,26 @@ void Checker::validateProxyHandler(Decl& decl) {
                        "Error|Skip|Abort|Default(expr) policy");
     return;
   }
+  if (decl.kind == DeclKind::Method) {
+    // A method-level proxy is a call-site rewrite: it needs a receiver object
+    // and a static call site. Reject the shapes the lowering cannot wrap
+    // instead of silently dropping the annotation.
+    if (decl.isStatic) {
+      diagnostics_.error(
+          proxy->span, "E2063",
+          "method-level @Proxy cannot be applied to a static method; a "
+          "static call has no target object to bind the trap");
+      return;
+    }
+    if (decl.isVirtual || decl.isOverride) {
+      diagnostics_.error(
+          proxy->span, "E2063",
+          "method-level @Proxy cannot be applied to a virtual, override or "
+          "interface method; virtual dispatch is not a single static call "
+          "site. Apply @Proxy to the class, or use a non-virtual method");
+      return;
+    }
+  }
   if (proxy->args.size() == 2 && proxy->args[1] != nullptr) {
     const Expr* policyArg = proxy->args[1].get();
     if (policyArg->kind == ExprKind::Name) {
@@ -2918,6 +2938,7 @@ void Checker::validateProxyHandler(Decl& decl) {
   }
   decl.isProxy = true;
   decl.proxyHandler = handlerName;
+  decl.proxyHandlerDecl = handler->decl;
 
   bool handlerRuntime = false;
   if (handler->kind == TypeKind::Class) {
@@ -3066,6 +3087,36 @@ void Checker::validateProxyHandler(Decl& decl) {
         }
         break;
       }
+    }
+  }
+  if (decl.kind == DeclKind::Method) {
+    // A method-level target lowers exactly one call-site `@Call` expansion. A
+    // handler without a `@Call` trap would leave the annotated call untouched,
+    // so report it instead of silently ignoring the annotation.
+    const Decl* callTrap = nullptr;
+    if (handler->decl != nullptr) {
+      for (const auto& member : handler->decl->members) {
+        if (member->kind != DeclKind::Method) {
+          continue;
+        }
+        for (const AnnotationUse& use : member->annotations) {
+          if (use.name == "Call") {
+            callTrap = member.get();
+            break;
+          }
+        }
+        if (callTrap != nullptr) {
+          break;
+        }
+      }
+    }
+    if (callTrap == nullptr) {
+      diagnostics_.error(
+          proxy->span, "E2063",
+          "method-level @Proxy handler '" + handlerName +
+              "' declares no @Call trap; a method proxy only affects calls");
+    } else {
+      decl.proxyCallTrap = callTrap;
     }
   }
 }
@@ -4665,6 +4716,12 @@ void Checker::checkConstructorDecl(Decl& decl) {
 
 void Checker::checkDestructorBody(Decl& classDecl, Decl& destructor) {
   validateAnnotations(destructor.annotations, "method", destructor.span);
+  if (hasAnnotationNamed(destructor.annotations, "Proxy")) {
+    diagnostics_.error(
+        destructor.span, "E2063",
+        "@Proxy cannot be applied to a destructor; there is no call site to "
+        "wrap");
+  }
   if (destructor.name != classDecl.name) {
     diagnostics_.error(destructor.span, "E2007",
                        "destructor name must match class name '" +
@@ -8433,6 +8490,22 @@ Type* Checker::checkCall(Expr* expr) {
           expr->span, "E2096",
           "calling @Unsafe/@Native method '" + method->name +
               "' requires an @Unsafe scope");
+    }
+    if (method->decl != nullptr && method->decl->isProxy) {
+      // A method-level proxy is bound once, at the call site, so codegen never
+      // re-resolves the handler or falls back to a silent direct call.
+      if (baseType == nullptr || baseType->kind != TypeKind::Class) {
+        diagnostics_.error(
+            expr->span, "E2063",
+            "method-level @Proxy on '" + method->decl->name +
+                "' cannot expand through a '" +
+                (baseType != nullptr ? baseType->name : std::string("?")) +
+                "' receiver; call it on a class value or reference");
+      } else {
+        expr->proxyCallMethod = method->decl;
+        expr->proxyCallHandler = method->decl->proxyHandlerDecl;
+        expr->proxyCallTrap = method->decl->proxyCallTrap;
+      }
     }
     expr->resolvedType = method->returnType;
     return method->returnType;

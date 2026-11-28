@@ -108,6 +108,13 @@ struct Expr : Node {
   /// `deleteProperty` -> "Delete"). The query always names a compile-time
   /// member, so the trap never performs a runtime string lookup.
   std::string proxyQuery;
+  /// Set by Sema when a method call is rewritten through a method-level
+  /// `@Proxy`: the annotated method, its resolved handler declaration and the
+  /// handler's `@Call` trap. The trap is emitted at this call site; the target
+  /// method keeps its signature, layout and ABI.
+  const Decl* proxyCallMethod = nullptr;
+  const Decl* proxyCallHandler = nullptr;
+  const Decl* proxyCallTrap = nullptr;
   // Filled by Sema for an @Optional direct access.
   bool optionalAccess = false;
   bool optionalNarrowed = false;
@@ -452,6 +459,11 @@ struct Decl : Node {
   std::string doc;
   bool isProxy = false;
   std::string proxyHandler;
+  /// Resolved `@Proxy` handler declaration. For a method-level target,
+  /// `proxyCallTrap` points at the handler's `@Call` trap; both pointers are
+  /// stable for the lifetime of the checked module.
+  const Decl* proxyHandlerDecl = nullptr;
+  const Decl* proxyCallTrap = nullptr;
   ProxyPolicy proxyPolicy = ProxyPolicy::Skip;
   const Expr* proxyDefault = nullptr;
   bool isInvocation = false;

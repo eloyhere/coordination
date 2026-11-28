@@ -1,0 +1,24 @@
+// @Proxy requires the handler to implement ProxyHandler or one of its
+// subinterfaces. A plain class is rejected with E2074 instead of silently
+// leaving the method call unwrapped.
+class Trace {
+public:
+    @Call
+    static void onCall(string method) {
+        print(method);
+    }
+}
+
+class Service {
+public:
+    @Proxy(Trace)
+    void run() {
+        print("run");
+    }
+}
+
+integer main() {
+    Service service;
+    service.run();
+    return 0;
+}

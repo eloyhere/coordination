@@ -1,0 +1,34 @@
+// A method-level @Proxy keeps the method's parameters and return value: the
+// call-site wrapper invokes the trap and then the original method with the same
+// arguments, returning its result unchanged. The runtime handler implements the
+// MethodProxyHandler subinterface and keeps its state in side storage keyed by
+// the target object.
+@Retention(runtime)
+class Trace implements MethodProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print("call");
+        print(method);
+    }
+}
+
+class Calculator {
+public:
+    @Proxy(Trace)
+    integer add(integer left, integer right) {
+        return left + right;
+    }
+
+    @Proxy(Trace)
+    string label(string name) {
+        return "value:" + name;
+    }
+}
+
+integer main() {
+    Calculator calculator;
+    print(calculator.add(2, 3));
+    print(calculator.label("x"));
+    return 0;
+}

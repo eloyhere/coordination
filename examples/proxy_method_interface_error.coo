@@ -1,0 +1,34 @@
+// An interface call has no static implementation site, so a method-level
+// @Proxy cannot be expanded there. Applying it to the implementing method is
+// rejected with E2063 instead of wrapping only direct calls and silently
+// skipping interface dispatch.
+interface Runner {
+    void run();
+}
+
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print(method);
+    }
+}
+
+class Service implements Runner {
+public:
+    @Proxy(Trace)
+    override void run() {
+        print("run");
+    }
+}
+
+void throughInterface(Runner& runner) {
+    runner.run();
+}
+
+integer main() {
+    Service service;
+    throughInterface(service);
+    return 0;
+}

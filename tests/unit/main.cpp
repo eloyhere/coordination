@@ -3228,6 +3228,144 @@ enumerate Color {
   }
 }
 
+void testProxyMethodTarget() {
+  const auto methodOf = [](const coord::Decl* owner,
+                           std::string_view name) -> const coord::Decl* {
+    if (owner == nullptr) {
+      return nullptr;
+    }
+    for (const auto& member : owner->members) {
+      if (member->kind == coord::DeclKind::Method &&
+          member->name == name) {
+        return member.get();
+      }
+    }
+    return nullptr;
+  };
+
+  Harness annotation(R"coo(
+@Target(method)
+annotation Trace implements ProxyHandler {
+  @Call
+  void onCall(string method) {}
+}
+
+class Service {
+public:
+  @Proxy(Trace)
+  integer run(integer value) {
+    return value + 1;
+  }
+}
+)coo");
+  CHECK(!annotation.diagnostics.hasErrors());
+  const coord::Decl* annotated = annotation.findClass("Service");
+  if (annotated != nullptr) {
+    const coord::Decl* run = methodOf(annotated, "run");
+    CHECK(run != nullptr);
+    if (run != nullptr) {
+      CHECK(run->isProxy);
+      CHECK(run->proxyHandler == "Trace");
+      CHECK(run->proxyHandlerDecl != nullptr);
+      CHECK(run->proxyCallTrap != nullptr);
+    }
+  }
+
+  Harness runtime(R"coo(
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+  @Call
+  void onCall(string method) {}
+}
+
+class Service {
+public:
+  @Proxy(Trace)
+  void run() {}
+}
+)coo");
+  CHECK(!runtime.diagnostics.hasErrors());
+  const coord::Decl* runtimeClass = runtime.findClass("Service");
+  if (runtimeClass != nullptr) {
+    const coord::Decl* run = methodOf(runtimeClass, "run");
+    CHECK(run != nullptr);
+    if (run != nullptr) {
+      CHECK(run->isProxy);
+      CHECK(run->proxyHandlerDecl != nullptr &&
+            run->proxyHandlerDecl->kind == coord::DeclKind::Class);
+      CHECK(run->proxyCallTrap != nullptr);
+    }
+  }
+
+  Harness staticMethod(R"coo(
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+  @Call
+  void onCall(string method) {}
+}
+
+class Service {
+public:
+  @Proxy(Trace)
+  static void run() {}
+}
+)coo");
+  CHECK(staticMethod.countCode("E2063") >= 1);
+
+  Harness virtualMethod(R"coo(
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+  @Call
+  void onCall(string method) {}
+}
+
+class Base {
+public:
+  virtual void run() {}
+}
+
+class Derived extends Base {
+public:
+  @Proxy(Trace)
+  override void run() {}
+}
+)coo");
+  CHECK(virtualMethod.countCode("E2063") >= 1);
+
+  Harness noCallTrap(R"coo(
+@Target(method)
+annotation Trace implements ProxyHandler {
+  @Get
+  void onGet(string field) {}
+}
+
+class Service {
+public:
+  @Proxy(Trace)
+  void run() {}
+}
+)coo");
+  CHECK(noCallTrap.countCode("E2063") >= 1);
+
+  Harness notAHandler(R"coo(
+class Trace {
+public:
+  @Call
+  static void onCall(string method) {}
+}
+
+class Service {
+public:
+  @Proxy(Trace)
+  void run() {}
+}
+)coo");
+  CHECK(notAHandler.countCode("E2074") >= 1);
+}
+
 void testProxyExplicitRetention() {
   Harness missing(R"(
 class Trace implements ProxyHandler {
@@ -4580,6 +4718,7 @@ int main() {
   testInterfaceReader();
   testProxyValidation();
   testProxyMemberQueries();
+  testProxyMethodTarget();
   testBorrowChecks();
   testDescriptionApi();
   testOwnershipAnnotations();

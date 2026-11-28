@@ -1,0 +1,43 @@
+// Method-level and class-level @Proxy stack. Expansion order is method first
+// (the narrowest target), then the class-level runtime @Call trap; the method
+// body runs once after both. A method without its own @Proxy still gets only
+// the class-level trap.
+@Retention(runtime)
+class MethodTrace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print("method");
+        print(method);
+    }
+}
+
+@Retention(runtime)
+class ClassTrace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print("class");
+        print(method);
+    }
+}
+
+@Proxy(ClassTrace)
+class Service {
+public:
+    @Proxy(MethodTrace)
+    void run() {
+        print("run");
+    }
+
+    void status() {
+        print("status");
+    }
+}
+
+integer main() {
+    Service service;
+    service.run();
+    service.status();
+    return 0;
+}

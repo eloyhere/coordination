@@ -1,0 +1,36 @@
+// Virtual dispatch is not one static call site, so a method-level @Proxy on an
+// override would only wrap calls written against the derived static type. That
+// is rejected with E2063; put @Proxy on the class instead.
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+    @Call
+    void onCall(string method) {
+        print(method);
+    }
+}
+
+class Base {
+public:
+    Base() {}
+
+    virtual void run() {
+        print("base");
+    }
+}
+
+class Derived extends Base {
+public:
+    Derived() {}
+
+    @Proxy(Trace)
+    override void run() {
+        print("derived");
+    }
+}
+
+integer main() {
+    Derived derived;
+    derived.run();
+    return 0;
+}
