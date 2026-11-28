@@ -6,7 +6,7 @@ Coordination 是面向系统编程的静态类型语言：**没有宏**，编译
 
 - 源文件 `.coo`；模块接口 `.coox`；编译器 `coorc`。
 - 包清单 `coordination.toml` / `coord.pkg`；锁文件 `coord.lock`。
-- 当前基线：**Windows 与 Linux 均为 281/281 项 CTest 通过**（两边注册同一套 281 项）；macOS 注册同一套测试，但本环境未运行。
+- 当前基线：**Windows 与 Linux 均为 289/289 项 CTest 通过**（两边注册同一套 289 项）；macOS 注册同一套测试，但本环境未运行。
 - 语言与工具链仍在 M3 收尾；规范以 [framework.zh-CN.md](framework.zh-CN.md) / [framework.md](framework.md) 为准，本文只负责“怎么用”。
 
 ## 1 30 秒跑起来
@@ -115,14 +115,14 @@ ctest --test-dir out/build/linux-release --output-on-failure
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 281 | 281 | `out\build\coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 281 | 281 | 全量，`ctest -j 8` |
-| macOS | 预期 281 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 289 | 289 | `out\build\coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 289 | 289 | 全量，`ctest -j 8` |
+| macOS | 预期 289 | 未运行 | 同一注册；本环境无 macOS |
 
 目前没有 Windows 专属或 POSIX 专属 e2e。宿主差异（可执行后缀、CRLF 输出、`file://` 路径）由脚本归一化吸收而不是跳过测试；将来若有平台专属测试，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。仓库已加入 GitHub Actions 工作流 `.github/workflows/ci.yml`，在 `ubuntu-latest` 与 `windows-latest` 上 configure/build/ctest；本环境尚未实际执行该工作流。
 
 - Windows 使用 `windows-base` 派生 preset（Ninja + cl）；Linux/macOS 使用 `linux-release`/`macos-release`/`linux-debug`。
-- `ctest` 在所有平台注册 **281 项**（1 个单元测试 + 280 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
+- `ctest` 在所有平台注册 **289 项**（1 个单元测试 + 288 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
 - Sanitizer：`cmake -S . -B out/build/asan -G Ninja -DCOORD_SANITIZE=ON` 启用 ASan + UBSan；提供 `linux-sanitize` 预设。若不关心泄漏检查，运行测试时设 `ASAN_OPTIONS=detect_leaks=0`。
 - 解析器/编译器 fuzz：用 Clang 加 `-DCOORD_FUZZ=ON` 构建，见 [tests/fuzz/README.md](tests/fuzz/README.md)。解析器 fuzzer 已发现诊断无限增长问题；编译器 fuzzer 覆盖 Sema/emitter，要求 `Checker` 的生命周期长于 emitter。
 - 修改头文件后必须 `--clean-first`；生成 C++ 可用 `coorc --emit-cpp out\x.cpp file.coo` 保留检查。
@@ -244,7 +244,7 @@ coorc build . -o out\my_app.exe
 
 ## 6 跨平台
 
-Windows/Linux 运行完整 281 项测试（281/281）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
+Windows/Linux 运行完整 289 项测试（289/289）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
 
 - 生成程序使用 C++20，按平台使用 `wmain`/`main`；路径/文件 API 为 UTF-8；见 §9.5。
 - native 交叉编译由清单/toolchain 驱动；MSVC 不能交叉编译，交叉目标不能 `run`；见 §9.6。
@@ -304,7 +304,7 @@ integer main() {
 }
 ```
 
-`complex` 非泛型：默认 float 分量，`@Power` 时两个分量变为 fix。`powerAsBase(e)` 是 `x^e`；`powerAsExponential(b)` 是 `b^x`。fix 超越函数使用 256-bit 定点引擎：≤64 位 shape 目标 0.5 ULP（half away from zero）；`@Length(128)` 只承诺约 `2^-120` 的相对误差界，不声称 0.5 ULP。详见 [framework.zh-CN.md](framework.zh-CN.md) §2.2.2-§2.2.3。
+`complex` 非泛型：默认 float 分量，`@Power` 时两个分量变为 fix。`powerAsBase(e)` 是 `x^e`；`powerAsExponential(b)` 是 `b^x`。fix 超越函数使用 256-bit 定点引擎：≤64 位 shape 目标 0.5 ULP（half away from zero）；`@Length(128)` 只承诺约 `2^-120` 的相对误差界，不声称 0.5 ULP。数值注解也可用于容器元素：`Array<@Power(2) fix>`、`Array<@Radix(2) @Power(16) fix>`、`OrderedMap<string, @Power(4) fix>`。详见 [framework.zh-CN.md](framework.zh-CN.md) §2.2.2-§2.2.3。
 
 ## 8 仓库结构
 

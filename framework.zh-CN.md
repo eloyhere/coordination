@@ -136,7 +136,7 @@ Coordination 把“编译期计算”当作一等能力，而不是外挂一个�
 - 普通 `fix` 的默认值为 `@Length(64) @Radix(10) @Power(0)`。
 - `@Length` 超出 integer/fix 的 8/16/32/64/128 或 float 的 32/64、`@Radix < 2`、非整数 `@Power` 分别报 `E2056`/`E2100`/`E2106` 等。
 
-使用 §2.2.1 的数值表示语义，`fix` 追加以下定点规则：后端表示为 `coord_rt::Fix<Power, Radix, Length>`，只含一个 signed raw 字段，没有运行期 scale。不变量为 `raw = semantic × radix^power`，即 `semantic = raw / radix^power`。小数字面量默认 `float`；赋给 `fix` 需要显式 `@Power`（`E2103`），并在编译期精确编码为 raw 整数；小数位超过目标 scale 时按 half away from zero 舍入。`@Length(128)` 字面量编码到有符号 128 位 raw（最多 39 位有效十进制数字），超出范围报 `E2105`，编译器为此携带可移植的 128/256 位中间值。`print` 按该类型的 radix（2–36）输出语义值并去掉无意义尾零。fix→fix 转换由**目标类型注解**驱动：`@Power(4) fix fine = price;` 改变 power，`@Radix(2) @Power(4) fix q = price;` 改变 radix，`@Length(16) ...` 改变 raw 宽度；字段/参数/返回值位置同样按目标类型注解转换（`@Power(4) fix convert(fix x) { return x; }`）。**canonical 形状完全相同**（`@Length`/`@Radix`/`@Power` 均相同，含默认 `fix`）的复制是普通 storage 复制，不需要目标注解；只有形状改变且目标没有 `@Length`/`@Radix`/`@Power` 注解时才报 `E2109`。该规则同样覆盖数组/队列字面量与 map value（容器元素类型无法携带注解，因此那里的形状改变是 `E2109` 而不是隐式转换）。故意不提供 `toRadix`/`toScale` 方法：`toInteger()`/`toFloat()` 仅用于跨 storage 边界，`float → fix` 需要显式目标转换，绝不隐式。所有运算符均启用：`+ - * / %`、一元 `-`、`++/--`、比较、`& | ^ ~ << >>`。算术与比较按语义：`+`/`-` 对齐到更细 power，结果长度 `max(len1,len2)+1`（按 8/16/32/64 分桶；含 128 位操作数时结果加宽到 128），`*` 的 power 相加、结果长度 `len1+len2`，`/` 自然 `power = max(power1,power2)` 且可由显式目标注解覆盖，`%` 先对齐、符号跟随被除数。位运算/移位按 `raw`，要求相同 radix/power/length（`E2111`）；移位在 storage 宽度内按位处理。溢出、除零与越界转换 checked，打印 `fix ...` 诊断并终止，不做静默 wrap。长度结果加宽已实现 8/16/32/64/128；当 `*`/`/` 的结果赋给带显式注解的目标时使用更宽中间值（旧宽度用 64×64→128，128×128 用可移植 256 位中间值），从而可在不截断的情况下转换到更窄目标 scale。`@Length(128)` 的 raw 是有符号二进制补码 128 位：后端用自定义双 limb `coord_rt::UInt128` 位模式叠加有符号 helper，GCC/Clang 下 64×64→128 原语用 `__int128`，64 位 MSVC 用 `_mul128`（其它平台可移植 32 位拆分），不依赖非标准库。静态 `@Power` scale 常量仍必须放入有符号 64 位整数，因此 radix 10 的 `@Power(20)` 即使 `@Length(128)` 仍报 `E2102`。
+使用 §2.2.1 的数值表示语义，`fix` 追加以下定点规则：后端表示为 `coord_rt::Fix<Power, Radix, Length>`，只含一个 signed raw 字段，没有运行期 scale。不变量为 `raw = semantic × radix^power`，即 `semantic = raw / radix^power`。小数字面量默认 `float`；赋给 `fix` 需要显式 `@Power`（`E2103`），并在编译期精确编码为 raw 整数；小数位超过目标 scale 时按 half away from zero 舍入。`@Length(128)` 字面量编码到有符号 128 位 raw（最多 39 位有效十进制数字），超出范围报 `E2105`，编译器为此携带可移植的 128/256 位中间值。`print` 按该类型的 radix（2–36）输出语义值并去掉无意义尾零。fix→fix 转换由**目标类型注解**驱动：`@Power(4) fix fine = price;` 改变 power，`@Radix(2) @Power(4) fix q = price;` 改变 radix，`@Length(16) ...` 改变 raw 宽度；字段/参数/返回值位置同样按目标类型注解转换（`@Power(4) fix convert(fix x) { return x; }`）。**canonical 形状完全相同**（`@Length`/`@Radix`/`@Power` 均相同，含默认 `fix`）的复制是普通 storage 复制，不需要目标注解；只有形状改变且目标没有 `@Length`/`@Radix`/`@Power` 注解时才报 `E2109`。该规则同样覆盖未注解元素类型的数组/队列字面量与 map value。容器元素类型现在可以携带 `@Length`/`@Radix`/`@Power`（例如 `Array<@Power(2) fix>`）；元素 shape 属于容器类型的一部分，字面量/`push`/`insert` 必须可转换到该 shape，不同 shape 的容器是不同类型（`E2005`）。故意不提供 `toRadix`/`toScale` 方法：`toInteger()`/`toFloat()` 仅用于跨 storage 边界，`float → fix` 需要显式目标转换，绝不隐式。所有运算符均启用：`+ - * / %`、一元 `-`、`++/--`、比较、`& | ^ ~ << >>`。算术与比较按语义：`+`/`-` 对齐到更细 power，结果长度 `max(len1,len2)+1`（按 8/16/32/64 分桶；含 128 位操作数时结果加宽到 128），`*` 的 power 相加、结果长度 `len1+len2`，`/` 自然 `power = max(power1,power2)` 且可由显式目标注解覆盖，`%` 先对齐、符号跟随被除数。位运算/移位按 `raw`，要求相同 radix/power/length（`E2111`）；移位在 storage 宽度内按位处理。溢出、除零与越界转换 checked，打印 `fix ...` 诊断并终止，不做静默 wrap。长度结果加宽已实现 8/16/32/64/128；当 `*`/`/` 的结果赋给带显式注解的目标时使用更宽中间值（旧宽度用 64×64→128，128×128 用可移植 256 位中间值），从而可在不截断的情况下转换到更窄目标 scale。`@Length(128)` 的 raw 是有符号二进制补码 128 位：后端用自定义双 limb `coord_rt::UInt128` 位模式叠加有符号 helper，GCC/Clang 下 64×64→128 原语用 `__int128`，64 位 MSVC 用 `_mul128`（其它平台可移植 32 位拆分），不依赖非标准库。静态 `@Power` scale 常量仍必须放入有符号 64 位整数，因此 radix 10 的 `@Power(20)` 即使 `@Length(128)` 仍报 `E2102`。
 
 #### 2.2.2 复数
 
@@ -1289,13 +1289,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **281 项**（1 个单元测试 + 280 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **289 项**（1 个单元测试 + 288 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 281 | 281 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 281 | 281 | 全量，`ctest -j 8` |
-| macOS | 预期 281 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 289 | 289 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 289 | 289 | 全量，`ctest -j 8` |
+| macOS | 预期 289 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2182,9 +2182,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 281 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 289 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **281 项**，且均 **281/281 通过**；macOS 注册同一套 281 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **289 项**，且均 **289/289 通过**；macOS 注册同一套 289 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 

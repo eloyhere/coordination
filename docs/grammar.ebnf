@@ -163,7 +163,7 @@ generic-param    = identifier, [ "extends", type ] ;
      @Power(P)           fix scale exponent; integer/float + @Power -> fix
    They target `type`; see framework.md "Numeric Representation Annotations". *)
 
-type             = [ "const" ], union-type, [ "&" ] ;
+type             = { annotation-use }, [ "const" ], union-type, [ "&" ] ;
 union-type       = intersect-type, { "|", intersect-type } ;
 intersect-type   = postfix-type, { "&", postfix-type } ;
 postfix-type     = primary-type, { "*" | "[", expression, "]" } ;
