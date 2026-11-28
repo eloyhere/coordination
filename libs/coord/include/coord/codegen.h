@@ -60,6 +60,10 @@ private:
   void emitPatternBindings(const Pattern* pattern, const std::string& value);
   [[nodiscard]] const Pattern* patternInner(const Pattern* pattern) const;
   void emitExpr(const Expr* expr);
+  /// Lowers a `@Proxy` member query recorded by Sema (`expr->proxyQuery`):
+  /// `has`, `keys`, `describe` or `deleteProperty`. Returns false when the
+  /// expression is not a proxy query.
+  bool emitProxyQuery(const Expr* expr);
   void emitInitializer(const Expr* expr, int radix);
   void emitShareEdgeRecord(const Expr* assign);
 

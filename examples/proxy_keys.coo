@@ -1,0 +1,23 @@
+@Target(method)
+annotation Trace implements ProxyHandler {
+    @Keys
+    Array<string> onKeys() {
+        print("keys");
+        return ["virtual", "value"];
+    }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+    integer value;
+}
+
+integer main() {
+    Box box;
+    Array<string> keys = box.keys();
+    print(keys.length());
+    print(keys[0]);
+    print(keys[1]);
+    return 0;
+}

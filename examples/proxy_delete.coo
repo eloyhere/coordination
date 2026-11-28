@@ -1,0 +1,32 @@
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+    integer deletes;
+
+    @Delete
+    void onDelete(string member) {
+        deletes = deletes + 1;
+        print("delete " + member);
+        print(deletes);
+    }
+
+    @Has
+    boolean onHas(string member) {
+        print("has " + member);
+        return member == "value";
+    }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+    integer value;
+}
+
+integer main() {
+    Box box;
+    box.deleteProperty("value");
+    box.deleteProperty("value");
+    print(box.has("value"));
+    return 0;
+}

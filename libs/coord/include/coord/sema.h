@@ -372,6 +372,11 @@ private:
   /// These are language intrinsics: they never enter the ordinary class method
   /// overload set. Returns true when the call was checked here.
   bool checkNumericMethodCall(Expr* expr, Expr* callee, Type* baseType);
+  /// Recognizes the `@Proxy` member queries (`has`, `keys`, `describe`,
+  /// `deleteProperty`) on a proxy target. Returns nullptr when the call is not
+  /// a proxy query (including when a real method/function field wins), the
+  /// query result type otherwise.
+  Type* checkProxyQuery(Expr* expr, Expr* callee, Type* baseType);
   Type* checkMember(Expr* expr);
   Type* checkUnary(Expr* expr);
   Type* checkBinary(Expr* expr);

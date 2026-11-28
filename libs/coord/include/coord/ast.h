@@ -103,6 +103,11 @@ struct Expr : Node {
   std::vector<ExprPtr> args;
   std::vector<ObjectField> fields;
   Type* resolvedType = nullptr;
+  /// Set by Sema for a member query lowered through a `@Proxy` trap
+  /// (`has` -> "Has", `keys` -> "Keys", `describe` -> "Describe",
+  /// `deleteProperty` -> "Delete"). The query always names a compile-time
+  /// member, so the trap never performs a runtime string lookup.
+  std::string proxyQuery;
   // Filled by Sema for an @Optional direct access.
   bool optionalAccess = false;
   bool optionalNarrowed = false;

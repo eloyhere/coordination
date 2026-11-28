@@ -2813,39 +2813,107 @@ void Checker::validateProxyHandler(Decl& decl) {
         handlerRuntime = true;
       }
     }
+  }
+  const auto isStringParam = [](const Param& param) {
+    return param.type != nullptr &&
+           param.type->kind == TypeExprKind::Named &&
+           param.type->name == "string";
+  };
+  const auto returnsVoid = [](const Decl& member) {
+    return member.type == nullptr ||
+           (member.type->kind == TypeExprKind::Named &&
+            member.type->name == "void");
+  };
+  const auto returnsBoolean = [](const Decl& member) {
+    return member.type != nullptr &&
+           member.type->kind == TypeExprKind::Named &&
+           member.type->name == "boolean";
+  };
+  const auto returnsStringArray = [](const Decl& member) {
+    if (member.type == nullptr ||
+        member.type->kind != TypeExprKind::Named ||
+        member.type->name != "Array" || member.type->args.size() != 1) {
+      return false;
+    }
+    const TypeExpr* element = member.type->args[0].get();
+    return element != nullptr && element->kind == TypeExprKind::Named &&
+           element->name == "string";
+  };
+  const auto returnsField = [](const Decl& member) {
+    return member.type != nullptr &&
+           member.type->kind == TypeExprKind::Named &&
+           member.type->name == "Field";
+  };
+  if (handler->decl != nullptr) {
     for (const auto& member : handler->decl->members) {
       if (member->kind != DeclKind::Method) {
         continue;
       }
       for (const AnnotationUse& use : member->annotations) {
-        if (use.name != "Call" && use.name != "Get" && use.name != "Set") {
+        const bool knownTrap =
+            use.name == "Call" || use.name == "Get" || use.name == "Set" ||
+            use.name == "Has" || use.name == "Delete" ||
+            use.name == "Keys" || use.name == "Describe" ||
+            use.name == "Construct" || use.name == "Destructure";
+        if (!knownTrap) {
           continue;
         }
         if (member->params.size() > 1) {
           diagnostics_.error(
               member->span, "E2063",
-              "class @Proxy trap must take zero or one arguments");
-          continue;
+              "@Proxy @" + use.name + " trap must take zero or one arguments");
+          break;
         }
-        if (runtime && member->isStatic) {
+        if (use.name == "Keys" && member->params.size() == 1) {
+          diagnostics_.error(member->span, "E2063",
+                             "@Keys trap must take no arguments");
+          break;
+        }
+        if (member->params.size() == 1 && use.name != "Set" &&
+            use.name != "Construct" && !isStringParam(member->params[0])) {
           diagnostics_.error(
               member->span, "E2063",
-              "@Retention(runtime) class traps must be non-static");
+              "@Proxy @" + use.name + " trap must take a string argument");
+          break;
         }
-        if (!runtime && !member->isStatic) {
+        if (handler->kind == TypeKind::Class) {
+          if (runtime && member->isStatic) {
+            diagnostics_.error(
+                member->span, "E2063",
+                "@Retention(runtime) class traps must be non-static");
+          }
+          if (!runtime && !member->isStatic) {
+            diagnostics_.error(
+                member->span, "E2063",
+                "non-static class traps require @Retention(runtime) on the "
+                "handler");
+          }
+        }
+        const bool valueTrap = use.name == "Has" || use.name == "Keys" ||
+                               use.name == "Describe";
+        if (handler->kind == TypeKind::Annotation && !valueTrap &&
+            !returnsVoid(*member)) {
           diagnostics_.error(
               member->span, "E2063",
-              "non-static class traps require @Retention(runtime) on the "
-              "handler");
+              "annotation @" + use.name + " trap must return void");
         }
-        if ((use.name == "Call" || use.name == "Get") &&
-            member->params.size() == 1 &&
-            (member->params[0].type == nullptr ||
-             member->params[0].type->name != "string")) {
-          diagnostics_.error(
-              member->span, "E2063",
-              "@Proxy @Call/@Get trap argument must be a string");
+        if (use.name == "Has" && !returnsBoolean(*member)) {
+          diagnostics_.error(member->span, "E2063",
+                             "@Has trap must return boolean");
         }
+        if (use.name == "Delete" && !returnsVoid(*member)) {
+          diagnostics_.error(member->span, "E2063",
+                             "@Delete trap must return void");
+        }
+        if (use.name == "Keys" && !returnsStringArray(*member)) {
+          diagnostics_.error(member->span, "E2063",
+                             "@Keys trap must return Array<string>");
+        }
+        if (use.name == "Describe" && !returnsField(*member)) {
+          diagnostics_.error(member->span, "E2063",
+                             "@Describe trap must return Field");
+        }
+        break;
       }
     }
   }
@@ -6209,6 +6277,144 @@ bool Checker::checkNumericMethodCall(Expr* expr, Expr* callee,
   return true;
 }
 
+Type* Checker::checkProxyQuery(Expr* expr, Expr* callee, Type* baseType) {
+  if (callee == nullptr || baseType == nullptr ||
+      baseType->kind != TypeKind::Class || baseType->decl == nullptr ||
+      !baseType->decl->isProxy || baseType->decl->proxyHandler.empty()) {
+    return nullptr;
+  }
+  std::string annotation;
+  bool needsMember = true;
+  const std::string& name = callee->name;
+  if (name == "has") {
+    annotation = "Has";
+  } else if (name == "keys") {
+    annotation = "Keys";
+    needsMember = false;
+  } else if (name == "describe") {
+    annotation = "Describe";
+  } else if (name == "deleteProperty") {
+    annotation = "Delete";
+  } else {
+    return nullptr;
+  }
+  // A real method or function-valued field of the same name wins: the proxy
+  // queries are only a fallback for members the target does not declare.
+  int methodCount = 0;
+  (void)findMethodByName(baseType, name, methodCount);
+  if (methodCount != 0 || lookupField(baseType, name) != nullptr) {
+    return nullptr;
+  }
+
+  const Decl* owner = baseType->decl;
+  const Decl* trap = nullptr;
+  Type* handlerType = lookupType(owner->proxyHandler);
+  if (handlerType != nullptr && handlerType->decl != nullptr) {
+    for (const auto& member : handlerType->decl->members) {
+      if (member->kind != DeclKind::Method) {
+        continue;
+      }
+      for (const AnnotationUse& use : member->annotations) {
+        if (use.name == annotation) {
+          trap = member.get();
+          break;
+        }
+      }
+      if (trap != nullptr) {
+        break;
+      }
+    }
+  }
+
+  std::string memberName;
+  if (needsMember) {
+    if (expr->args.size() != 1) {
+      diagnostics_.error(expr->span, "E2063",
+                         "'" + name + "' on a @Proxy target takes one "
+                                     "compile-time member-name string literal");
+      for (const auto& arg : expr->args) {
+        checkExpr(arg.get());
+      }
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    checkExpr(expr->args[0].get());
+    if (expr->args[0]->kind != ExprKind::StringLit) {
+      diagnostics_.error(
+          expr->args[0]->span, "E2063",
+          "'" + name + "' requires a compile-time string literal member "
+                         "name; runtime string lookup is not supported");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    memberName = expr->args[0]->stringValue;
+  } else if (!expr->args.empty()) {
+    diagnostics_.error(expr->span, "E2063",
+                       "'keys' on a @Proxy target takes no arguments");
+    for (const auto& arg : expr->args) {
+      checkExpr(arg.get());
+    }
+    expr->resolvedType = errorType_;
+    return errorType_;
+  }
+
+  const FieldInfo* field = lookupField(baseType, memberName);
+  if (field != nullptr && field->access != Access::Public &&
+      field->access != Access::Default) {
+    field = nullptr;
+  }
+
+  if (annotation == "Delete") {
+    if (trap == nullptr) {
+      diagnostics_.error(
+          expr->span, "E2063",
+          "@Delete is not implemented: the @Proxy handler '" +
+              owner->proxyHandler +
+              "' declares no @Delete trap, and deletion has no default "
+              "lowering");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+    if (field == nullptr) {
+      diagnostics_.error(expr->span, "E2063",
+                         "deleteProperty target '" + memberName +
+                             "' is not an accessible field of '" + owner->name +
+                             "'");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+  }
+  if (annotation == "Describe" && field == nullptr) {
+    if (trap == nullptr) {
+      diagnostics_.error(expr->span, "E2063",
+                         "describe target '" + memberName +
+                             "' is not an accessible field of '" + owner->name +
+                             "' and no @Describe trap handles it");
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
+  }
+
+  Type* result = nullptr;
+  if (annotation == "Has") {
+    result = boolType_;
+  } else if (annotation == "Keys") {
+    result = makeQueueType(stringType_);
+  } else if (annotation == "Describe") {
+    result = lookupType("Field");
+    if (result == nullptr) {
+      diagnostics_.error(expr->span, "E2005",
+                         "describe requires standard library Field");
+      result = errorType_;
+    }
+  } else {
+    result = voidType_;
+  }
+  expr->proxyQuery = annotation;
+  expr->resolvedType = result;
+  return result;
+}
+
 Type* Checker::checkCall(Expr* expr) {
   Expr* callee = expr->lhs.get();
   if (callee == nullptr) {
@@ -7498,6 +7704,9 @@ Type* Checker::checkCall(Expr* expr) {
       }
       expr->resolvedType = errorType_;
       return errorType_;
+    }
+    if (Type* queryType = checkProxyQuery(expr, callee, baseType)) {
+      return queryType;
     }
     const MethodInfo* method =
         lookupMethod(baseType, callee->name, expr->args.size());

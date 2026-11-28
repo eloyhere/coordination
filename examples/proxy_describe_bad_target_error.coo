@@ -1,0 +1,20 @@
+class Trace implements ProxyHandler {
+public:
+    @Get
+    static void onGet(string field) {
+        print(field);
+    }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+    integer value;
+}
+
+integer main() {
+    Box box;
+    Field field = box.describe("missing");
+    print(field.name);
+    return 0;
+}

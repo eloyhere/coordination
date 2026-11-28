@@ -19,6 +19,43 @@ std::string pascalCase(std::string name) {
   return name;
 }
 
+const FieldInfo* findFieldInfo(const Type* type, std::string_view name) {
+  if (type == nullptr) {
+    return nullptr;
+  }
+  for (const FieldInfo& field : type->fields) {
+    if (field.name == name) {
+      return &field;
+    }
+  }
+  return findFieldInfo(type->base, name);
+}
+
+bool typeHasAccessibleMember(const Type* type, std::string_view name) {
+  if (type == nullptr) {
+    return false;
+  }
+  for (const FieldInfo& field : type->fields) {
+    if (field.name == name &&
+        (field.access == Access::Public || field.access == Access::Default)) {
+      return true;
+    }
+  }
+  for (const MethodInfo& method : type->methods) {
+    if (method.name == name &&
+        (method.access == Access::Public ||
+         method.access == Access::Default)) {
+      return true;
+    }
+  }
+  for (const Type* iface : type->interfaces) {
+    if (typeHasAccessibleMember(iface, name)) {
+      return true;
+    }
+  }
+  return typeHasAccessibleMember(type->base, name);
+}
+
 const std::set<std::string>& cppKeywords() {
   static const std::set<std::string> keywords = {
       "alignas",    "alignof",   "and",       "and_eq",   "asm",
@@ -5967,6 +6004,9 @@ void CppEmitter::emitExpr(const Expr* expr) {
       out_ << ')';
       return;
     case ExprKind::Call: {
+      if (emitProxyQuery(expr)) {
+        return;
+      }
       const Expr* callee = expr->lhs.get();
       if (callee != nullptr && callee->kind == ExprKind::Member &&
           callee->lhs != nullptr && callee->lhs->resolvedType != nullptr &&
@@ -7764,22 +7804,175 @@ bool CppEmitter::isProxyField(const Decl* owner,
   return false;
 }
 
+bool CppEmitter::emitProxyQuery(const Expr* expr) {
+  if (expr == nullptr || expr->proxyQuery.empty() || expr->lhs == nullptr ||
+      expr->lhs->kind != ExprKind::Member || expr->lhs->lhs == nullptr) {
+    return false;
+  }
+  const Expr* callee = expr->lhs.get();
+  const Decl* owner = proxyOwner(callee->lhs.get());
+  if (owner == nullptr) {
+    return false;
+  }
+  const std::string& query = expr->proxyQuery;
+  const Decl* runtimeTrap = proxyInstanceTrap(owner, query);
+  const Decl* compileTrap =
+      runtimeTrap != nullptr ? nullptr : proxyTrap(owner, query);
+  const bool hasArgument = expr->args.size() == 1;
+  const std::string memberName =
+      hasArgument && expr->args[0] != nullptr &&
+              expr->args[0]->kind == ExprKind::StringLit
+          ? expr->args[0]->stringValue
+          : std::string();
+  const auto emitTrapArgs = [&]() {
+    if (hasArgument) {
+      out_ << '"' << escapeString(memberName) << '"';
+    }
+  };
+  const auto emitRuntimePreamble = [&]() {
+    const bool isPointer =
+        (callee->lhs->resolvedType != nullptr &&
+         callee->lhs->resolvedType->kind == TypeKind::Pointer) ||
+        callee->lhs->kind == ExprKind::This;
+    out_ << "([&]() { auto&& __self = ";
+    emitExpr(callee->lhs.get());
+    out_ << "; " << sanitize(owner->proxyHandler)
+         << "& __proxy = coord_rt::proxyHandler<"
+         << sanitize(owner->proxyHandler) << ">((const void*)";
+    if (isPointer) {
+      out_ << "__self";
+    } else {
+      out_ << "&__self";
+    }
+    out_ << "); ";
+  };
+
+  if (runtimeTrap != nullptr) {
+    emitRuntimePreamble();
+    if (query == "Delete") {
+      out_ << "__proxy." << sanitize(runtimeTrap->name) << '(';
+      emitTrapArgs();
+      out_ << "); }())";
+    } else {
+      out_ << "return __proxy." << sanitize(runtimeTrap->name) << '(';
+      emitTrapArgs();
+      out_ << "); }())";
+    }
+    return true;
+  }
+  if (compileTrap != nullptr) {
+    out_ << trapCallName(owner, *compileTrap) << '(';
+    emitTrapArgs();
+    out_ << ')';
+    return true;
+  }
+
+  // No trap: use the static fallback named by the docs. `@Delete` has no
+  // fallback and Sema rejects the call, so only reach it defensively.
+  if (query == "Has") {
+    const bool present =
+        callee->lhs->resolvedType != nullptr &&
+        typeHasAccessibleMember(callee->lhs->resolvedType, memberName);
+    out_ << (present ? "true" : "false");
+    return true;
+  }
+  if (query == "Keys") {
+    out_ << cppTypeName(expr->resolvedType) << '{';
+    bool first = true;
+    const auto emitKeys = [&](auto&& self, const Type* type) -> void {
+      if (type == nullptr) {
+        return;
+      }
+      self(self, type->base);
+      for (const FieldInfo& field : type->fields) {
+        if (field.access != Access::Public &&
+            field.access != Access::Default) {
+          continue;
+        }
+        if (!first) {
+          out_ << ", ";
+        }
+        first = false;
+        out_ << '"' << escapeString(field.name) << '"';
+      }
+    };
+    emitKeys(emitKeys, callee->lhs->resolvedType);
+    out_ << '}';
+    return true;
+  }
+  if (query == "Describe") {
+    const FieldInfo* field =
+        callee->lhs->resolvedType != nullptr
+            ? findFieldInfo(callee->lhs->resolvedType, memberName)
+            : nullptr;
+    if (field == nullptr || field->decl == nullptr) {
+      out_ << "Field{}";
+      return true;
+    }
+    std::size_t index = 0;
+    if (field->owner != nullptr) {
+      for (const FieldInfo& candidate : field->owner->fields) {
+        if (&candidate == field) {
+          break;
+        }
+        ++index;
+      }
+    }
+    int modifiers = 0;
+    if (field->access == Access::Public) {
+      modifiers |= 1;
+    } else if (field->access == Access::Private) {
+      modifiers |= 2;
+    } else if (field->access == Access::Protected) {
+      modifiers |= 4;
+    }
+    out_ << "([&]() { Field __member{}; __member.name = \""
+         << escapeString(field->name) << "\"; __member.typeName = \""
+         << escapeString(field->type != nullptr ? field->type->name
+                                                : std::string())
+         << "\"; __member.ownerName = \""
+         << escapeString(field->owner != nullptr ? field->owner->name
+                                                 : owner->name)
+         << "\"; __member.index = " << index
+         << "; __member.modifiers = " << modifiers << "; return __member; }())";
+    return true;
+  }
+  out_ << "(void)0";
+  return true;
+}
+
 void CppEmitter::emitAnnotationTraps(const Decl& decl) {
   for (const auto& member : decl.members) {
     if (member->kind != DeclKind::Method || member->body == nullptr) {
       continue;
     }
-    bool trap = false;
+    std::string trapAnnotation;
     for (const AnnotationUse& use : member->annotations) {
-      if (use.name == "Call" || use.name == "Get" || use.name == "Set") {
-        trap = true;
+      if (use.name == "Call" || use.name == "Get" || use.name == "Set" ||
+          use.name == "Has" || use.name == "Delete" ||
+          use.name == "Keys" || use.name == "Describe" ||
+          use.name == "Construct" || use.name == "Destructure") {
+        trapAnnotation = use.name;
+        break;
       }
     }
-    if (!trap || (member->type != nullptr &&
-                  member->type->name != "void")) {
+    if (trapAnnotation.empty()) {
       continue;
     }
-    out_ << "inline void " << sanitize(decl.name)
+    const bool valueTrap = trapAnnotation == "Has" ||
+                           trapAnnotation == "Keys" ||
+                           trapAnnotation == "Describe";
+    if (!valueTrap && member->type != nullptr &&
+        member->type->name != "void") {
+      continue;
+    }
+    out_ << "inline ";
+    if (member->type != nullptr) {
+      out_ << typeToString(member->type.get());
+    } else {
+      out_ << "void";
+    }
+    out_ << ' ' << sanitize(decl.name)
          << pascalCase(sanitize(member->name));
     emitParams(member->params);
     out_ << " {\n";
@@ -7789,7 +7982,13 @@ void CppEmitter::emitAnnotationTraps(const Decl& decl) {
     for (const Param& param : member->params) {
       locals_.back().insert(param.name);
     }
+    const bool previousResult = currentResult_;
+    const std::string previousReturnType = currentReturnType_;
+    currentResult_ = false;
+    currentReturnType_.clear();
     emitBlock(member->body.get());
+    currentResult_ = previousResult;
+    currentReturnType_ = previousReturnType;
     locals_.pop_back();
     depth_ = 0;
     out_ << "}\n\n";

@@ -2056,6 +2056,263 @@ class Service {}
   CHECK(noTraps.countCode("E2063") >= 1);
 }
 
+void testProxyMemberQueries() {
+  Harness full(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Has
+  static boolean onHas(string member) {
+    return member == "value";
+  }
+
+  @Keys
+  static Array<string> onKeys() {
+    return ["value"];
+  }
+
+  @Describe
+  static Field onDescribe(string member) {
+    Field field;
+    field.name = member;
+    field.typeName = "integer";
+    field.ownerName = "Box";
+    field.index = 0;
+    field.modifiers = 1;
+    return field;
+  }
+
+  @Delete
+  static void onDelete(string member) {}
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  print(box.has("value"));
+  print(box.has("missing"));
+  Array<string> keys = box.keys();
+  print(keys.length());
+  Field field = box.describe("value");
+  print(field.name);
+  box.deleteProperty("value");
+  return 0;
+}
+)coo");
+  CHECK(!full.diagnostics.hasErrors());
+
+  Harness fallback(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Get
+  static void onGet(string field) {}
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+  string label;
+}
+
+integer main() {
+  Box box;
+  print(box.has("value"));
+  print(box.has("missing"));
+  Array<string> keys = box.keys();
+  print(keys.length());
+  Field field = box.describe("label");
+  print(field.name);
+  return 0;
+}
+)coo");
+  CHECK(!fallback.diagnostics.hasErrors());
+
+  Harness annotationKeys(R"coo(
+@Target(method)
+annotation Trace implements ProxyHandler {
+  @Keys
+  Array<string> onKeys() {
+    return ["virtual"];
+  }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  Array<string> keys = box.keys();
+  return 0;
+}
+)coo");
+  CHECK(!annotationKeys.diagnostics.hasErrors());
+
+  Harness runtimeHas(R"coo(
+@Retention(runtime)
+class Trace implements ProxyHandler {
+public:
+  @Has
+  boolean onHas(string member) {
+    return member == "value";
+  }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  print(box.has("value"));
+  return 0;
+}
+)coo");
+  CHECK(!runtimeHas.diagnostics.hasErrors());
+
+  Harness wrongReturn(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Has
+  static void onHas(string member) {}
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  print(box.has("value"));
+  return 0;
+}
+)coo");
+  CHECK(wrongReturn.countCode("E2063") >= 1);
+
+  Harness wrongParameter(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Has
+  static boolean onHas(integer member) {
+    return true;
+  }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  print(box.has("value"));
+  return 0;
+}
+)coo");
+  CHECK(wrongParameter.countCode("E2063") >= 1);
+
+  Harness keysParameter(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Keys
+  static Array<string> onKeys(string member) {
+    return [member];
+  }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  Array<string> keys = box.keys();
+  return 0;
+}
+)coo");
+  CHECK(keysParameter.countCode("E2063") >= 1);
+
+  Harness deleteWithoutTrap(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Get
+  static void onGet(string field) {}
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  box.deleteProperty("value");
+  return 0;
+}
+)coo");
+  CHECK(deleteWithoutTrap.countCode("E2063") >= 1);
+
+  Harness describeMissing(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Get
+  static void onGet(string field) {}
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  Field field = box.describe("missing");
+  return 0;
+}
+)coo");
+  CHECK(describeMissing.countCode("E2063") >= 1);
+
+  Harness runtimeName(R"coo(
+class Trace implements ProxyHandler {
+public:
+  @Has
+  static boolean onHas(string member) {
+    return true;
+  }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+  integer value;
+}
+
+integer main() {
+  Box box;
+  string member = "value";
+  print(box.has(member));
+  return 0;
+}
+)coo");
+  CHECK(runtimeName.countCode("E2063") >= 1);
+}
+
 void testBorrowChecks() {
   Harness referenceField(R"(
 class Holder {
@@ -3962,6 +4219,7 @@ int main() {
   testInterfaceWriter();
   testInterfaceReader();
   testProxyValidation();
+  testProxyMemberQueries();
   testBorrowChecks();
   testDescriptionApi();
   testOwnershipAnnotations();

@@ -1,0 +1,27 @@
+class Trace implements ProxyHandler {
+public:
+    @Has
+    static boolean onHas(string member) {
+        print("has " + member);
+        return member == "value" || member == "dynamic";
+    }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+    integer value;
+
+    void run() {
+        print("run");
+    }
+}
+
+integer main() {
+    Box box;
+    print(box.has("value"));
+    print(box.has("run"));
+    print(box.has("dynamic"));
+    print(box.has("missing"));
+    return 0;
+}

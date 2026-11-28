@@ -1035,6 +1035,81 @@ add_test(NAME coord_e2e_proxy_cleanup
     -DEXPECTED=1|run|2|run|1|run|2|run
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
+# @Proxy member queries: @Has/@Delete/@Keys/@Describe traps and their static
+# fallbacks. Query names are compile-time member names; runtime string lookup
+# is rejected.
+add_test(NAME coord_e2e_proxy_has
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_has.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_has
+    -DEXPECTED="has value|true|has run|false|has dynamic|true|has missing|false"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_keys
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_keys.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_keys
+    -DEXPECTED=keys|2|virtual|value
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_describe
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_describe.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_describe
+    -DEXPECTED=value|virtual|Box|99|1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_delete
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_delete.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_delete
+    -DEXPECTED="delete value|1|delete value|2|has value|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_member_fallback
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_member_fallback.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_member_fallback
+    -DEXPECTED=true|true|true|false|2|value|label|label|string|Box|1|1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_proxy_has_signature_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_has_signature_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_has_signature_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_has_runtime_name_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_has_runtime_name_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_has_runtime_name_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_delete_unimplemented_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_delete_unimplemented_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_delete_unimplemented_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_proxy_describe_bad_target_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/proxy_describe_bad_target_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_proxy_describe_bad_target_error
+    -DEXPECT_SUBSTRING=E2063
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_runtime_reflector_consistency
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

@@ -1,0 +1,30 @@
+class Trace implements ProxyHandler {
+public:
+    @Describe
+    static Field onDescribe(string member) {
+        Field field;
+        field.name = member;
+        field.typeName = "virtual";
+        field.ownerName = "Box";
+        field.index = 99;
+        field.modifiers = 1;
+        return field;
+    }
+}
+
+@Proxy(Trace)
+class Box {
+public:
+    integer value;
+}
+
+integer main() {
+    Box box;
+    Field field = box.describe("value");
+    print(field.name);
+    print(field.typeName);
+    print(field.ownerName);
+    print(field.index);
+    print(field.modifiers);
+    return 0;
+}
