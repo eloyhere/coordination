@@ -549,6 +549,7 @@ public:
 - Methods: `lock()`, `unlock()`, `tryLock()` returning `boolean` (lowered to `std::mutex::try_lock()`).
 - `Mutex` values cannot be copied or assigned (`E2091`); declare a local or a field in place. A class with a `Mutex` field is non-copyable, so share the object through `@Share` instead of copying it by value.
 - Boundary (v0): locking is manual; there is no `Lock` guard/RAII, no scoped-lock helper and **no static data-race analysis**. Forgetting `unlock()` blocks other threads, and locking the same mutex twice on one thread is undefined. `Mutex` supports local variables and class fields; parameters/returns are ⏳.
+- `SharedMutex`: built-in non-copyable type lowered to `std::shared_mutex` (`E2091` on copy/assign). It is intended for `@Lock(Shared, ...)` read locks and `@Lock(Exclusive, ...)` write locks; `Mutex` supports only `Exclusive`. There is no manual lock/unlock API in v0, and no timeout, try-lock, reentrancy or upgrade support.
 - Threads may capture `@Share` values by copy; the mutex then protects the fields that the locked methods touch. Only that manual discipline is promised.
 
 #### 4.3.6 ScopedLock, Atomic and `@Lock`
@@ -557,14 +558,15 @@ Three complementary synchronization tools share the same v0 boundary: no data-ra
 
 - **`ScopedLock`**: built-in RAII type lowered to `std::lock_guard<std::mutex>`, constructed from a named `Mutex` lvalue: `ScopedLock guard = ScopedLock(mutex);`. Entering the declaration locks, leaving the scope unlocks (including `return`/`break`/`continue`). It cannot be copied or assigned (`E2092`), must be initialized in place, and is local-only (fields/parameters/returns are rejected).
 - **`Atomic`**: built-in `std::atomic<std::int64_t>` constructed from an initial `integer`: `Atomic count = Atomic(0);`. Supports `load()` returning `integer`, `store(integer)`, `fetchAdd(integer)`/`fetchSub(integer)` (return the value before the operation), `exchange(integer)` (returns the previous value) and `compareExchange(expected, desired)` returning `boolean` (true when the value equalled `expected` and was replaced by `desired`; `expected` is passed by value and is not updated). All operations are **seq_cst**; there are no memory-order parameters. `Atomic` is non-copyable (`E2092`) and may be a local or a class field; parameters/returns are ⏳. There is no generic `Atomic<T>`, no floating-point/pointer atomics and no `condition_variable` yet.
-- **`@Lock(Exclusive, mutex, [captures]) { ... }`**: block annotation with a capture-capability list. The first argument is the literal mode `Exclusive` (other modes are ⏳), the second a named `Mutex` lvalue (`Name`/`Member`), and the optional third a capture list. Captures are **capability declarations**, not references:
+- **`@Lock(Exclusive, mutex, [captures])` / `@Lock(Shared, sharedMutex, [captures])`**: block annotation with a capture-capability list. The first argument is the literal mode `Exclusive` or `Shared`; `Exclusive` accepts a named `Mutex` or `SharedMutex` lvalue, while `Shared` requires a named `SharedMutex`. The optional third argument is a capture list. Captures are **capability declarations**, not references:
+  - `Shared` is a read lock: `[const&x]` is allowed, `[&x]` is rejected, and any write to a captured object reports `E2094`; `[x]` is a read-only block-local copy. `Exclusive` uses the existing mutable-borrow/value-copy rules.
   - `[x]` copies a value; primitives, strings and enumerates are copied directly. Class values require `@Copy(Deep)` (`E2094` otherwise); containers and pointers are rejected because a shallow copy would share `@Share`/pointer state. Writes to `[x]` change the block-local copy only.
-  - `[&x]` is a mutable borrow: field/index writes and mutating method calls are allowed.
+  - `[&x]` is a mutable borrow: field/index writes and mutating method calls are allowed (Exclusive only).
   - `[const&x]` is a read-only borrow: writes report `E2094`, and only methods annotated `@ReadOnly` may be called on it; unannotated or mutating methods under a `const&` capture report `E2094`. Only direct calls are analyzed (no alias analysis); a method reached through another expression is not checked.
   - Writing an outer object that is not captured reports `E2094`. Locals declared **inside** the block are writable normally. A method call on an **uncaptured** class object is conservatively rejected unless the method is annotated `@ReadOnly`. Global side effects of methods called through `[&x]` are not analyzed in v0 (only direct writes/calls are checked).
-  - Captures are scope-bound: returning a `[&x]`/`[const&x]` borrow, storing a capture into a field/container, or capturing it in a nested closure reports `E2039`. A `[x]` value capture is an owned copy and may be returned. Nested `@Lock` blocks are rejected (`E2094`) until lock modes define nesting semantics.
+  - Captures are scope-bound: returning a `[&x]`/`[const&x]` borrow, storing a capture into a field/container, or capturing it in a nested closure reports `E2039`. A `[x]` value capture is an owned copy and may be returned. Nested `@Lock` blocks are rejected (`E2094`).
   - The legacy `@Lock(mutex)` syntax reports `E2094`; migrate to `@Lock(Exclusive, mutex, [captures])`.
-  - Lowering: `{ std::lock_guard<std::mutex> __lock_N(mutex); <value-capture copies>; ... }`; the lock is released on every exit path. `@Lock` is only valid on statement blocks (`@Target(block)`). There is no timeout, try-lock, reentrancy or nested-lock detection: locking the same mutex twice deadlocks. The write-set checks are intentionally local and do not prove data-race freedom.
+  - Lowering: `Mutex` + `Exclusive` uses `std::lock_guard<std::mutex>`; `SharedMutex` + `Exclusive` uses `std::unique_lock<std::shared_mutex>`; `SharedMutex` + `Shared` uses `std::shared_lock<std::shared_mutex>`. The lock is released on every exit path. `@Lock` is only valid on statement blocks (`@Target(block)`). There is no timeout, try-lock or reentrancy; nesting is rejected. The write-set checks are intentionally local and do not prove data-race freedom.
 
 ```coo
 void add(integer amount) {
@@ -1286,13 +1288,13 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **268 tests** (1 unit test plus 267 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **274 tests** (1 unit test plus 273 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 268 | 268 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 268 | 268 | full suite, `ctest -j 8` |
-| macOS | 268 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 274 | 274 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 274 | 274 | full suite, `ctest -j 8` |
+| macOS | 274 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
@@ -2209,9 +2211,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 268-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 274-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **268 tests** and passes **268/268** on both; macOS registers the same 268 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **274 tests** and passes **274/274** on both; macOS registers the same 274 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 

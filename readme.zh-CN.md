@@ -6,7 +6,7 @@ Coordination 是面向系统编程的静态类型语言：**没有宏**，编译
 
 - 源文件 `.coo`；模块接口 `.coox`；编译器 `coorc`。
 - 包清单 `coordination.toml` / `coord.pkg`；锁文件 `coord.lock`。
-- 当前基线：**Windows 与 Linux 均为 268/268 项 CTest 通过**（两边注册同一套 268 项）；macOS 注册同一套测试，但本环境未运行。
+- 当前基线：**Windows 与 Linux 均为 274/274 项 CTest 通过**（两边注册同一套 274 项）；macOS 注册同一套测试，但本环境未运行。
 - 语言与工具链仍在 M3 收尾；规范以 [framework.zh-CN.md](framework.zh-CN.md) / [framework.md](framework.md) 为准，本文只负责“怎么用”。
 
 ## 1 30 秒跑起来
@@ -115,14 +115,14 @@ ctest --test-dir out/build/linux-release --output-on-failure
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 268 | 268 | `out\build\coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 268 | 268 | 全量，`ctest -j 8` |
-| macOS | 预期 268 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 274 | 274 | `out\build\coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 274 | 274 | 全量，`ctest -j 8` |
+| macOS | 预期 274 | 未运行 | 同一注册；本环境无 macOS |
 
 目前没有 Windows 专属或 POSIX 专属 e2e。宿主差异（可执行后缀、CRLF 输出、`file://` 路径）由脚本归一化吸收而不是跳过测试；将来若有平台专属测试，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 - Windows 使用 `windows-base` 派生 preset（Ninja + cl）；Linux/macOS 使用 `linux-release`/`macos-release`/`linux-debug`。
-- `ctest` 在所有平台注册 **268 项**（1 个单元测试 + 267 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
+- `ctest` 在所有平台注册 **274 项**（1 个单元测试 + 273 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
 - Sanitizer：`cmake -S . -B out/build/asan -G Ninja -DCOORD_SANITIZE=ON` 启用 ASan + UBSan；提供 `linux-sanitize` 预设。若不关心泄漏检查，运行测试时设 `ASAN_OPTIONS=detect_leaks=0`。
 - 解析器/编译器 fuzz：用 Clang 加 `-DCOORD_FUZZ=ON` 构建，见 [tests/fuzz/README.md](tests/fuzz/README.md)。解析器 fuzzer 已发现诊断无限增长问题；编译器 fuzzer 覆盖 Sema/emitter，要求 `Checker` 的生命周期长于 emitter。
 - 修改头文件后必须 `--clean-first`；生成 C++ 可用 `coorc --emit-cpp out\x.cpp file.coo` 保留检查。
@@ -244,7 +244,7 @@ coorc build . -o out\my_app.exe
 
 ## 6 跨平台
 
-Windows/Linux 运行完整 268 项测试（268/268）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
+Windows/Linux 运行完整 274 项测试（274/274）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
 
 - 生成程序使用 C++20，按平台使用 `wmain`/`main`；路径/文件 API 为 UTF-8；见 §9.5。
 - native 交叉编译由清单/toolchain 驱动；MSVC 不能交叉编译，交叉目标不能 `run`；见 §9.6。
@@ -328,6 +328,7 @@ integer main() {
 - Safe/Unsafe v0：默认 safe；`@Unsafe` 可标 module（`@Unsafe;`）、class、function、method、constructor、block 并向下传播，`@Safe` 覆盖。`@Unsafe` 只解锁原始指针解引用、指针算术、`@Native`/FFI 调用与 unsafe cast，类型/借用/越界检查仍生效。safe 作用域调用 `@Unsafe`/`@Native` 报 `E2096`；`@Safe` 代码中可写 `@Unsafe { ... }` 审计边界。v0 先强制指针解引用与 FFI 调用。
 - Copy v0：含 `@Unique`/`@Share`/指针字段的类默认不可复制，必须显式 `@Copy(Deep)`（值字段 + 可深拷贝 `@Unique` 链；拒绝 `@Share`/原始指针/引用/环）或 `@Copy(Shallow)`（逐成员拷贝，允许 `@Share` 与原始指针，禁止 `@Unique`）；可深拷贝性与“是否需要显式 @Copy”会递归检查值字段与基类；纯值类保留隐式复制。`@Copy` 错误报 `E2095`；类 `[x]` 锁捕获要求 `@Copy(Deep)`。
 - ScopedLock/@Lock v0：`ScopedLock guard = ScopedLock(mutex);` 是 `std::lock_guard<std::mutex>` 形式的 RAII，由具名 `Mutex` 左值构造并在离开作用域时解锁；不可拷贝（`E2092`）且仅局部变量。`@Lock(Exclusive, mutex, [captures]) { ... }` 是块形式：`[x]` 复制 primitive/string/enum 值，class 值要求 `@Copy(Deep)`（否则 `E2094`），`[&x]` 可变借用，`[const&x]` 只读借用且只能调用 `@ReadOnly` 方法；写未捕获/`const&` 对象与能力错误报 `E2094`，捕获逃逸报 `E2039`，旧 `@Lock(mutex)` 语法报 `E2094`。只检查直接写/调用（无别名/数据竞争证明）；未捕获 class 对象只允许 `@ReadOnly` 调用，嵌套 `@Lock` 报 `E2094`，`[x]` 副本可返回、借用捕获不能逃逸（`E2039`）。没有超时、try-lock 或重入检查：同一 mutex 嵌套加锁会死锁。
+- SharedMutex v0：`SharedMutex` 降为 `std::shared_mutex`，不可拷贝（`E2091`）。`@Lock(Shared, sharedMutex, [const&x])` 取共享读锁；`@Lock(Exclusive, sharedMutex, ...)` 取唯一写锁；Shared 拒绝 `[&x]` 和写操作。`Mutex` 仍只接受 `Exclusive`。没有 timeout、try-lock、重入或升级。
 - `@Transaction(tx)` v0 只支持块：`tx` 必须是可变具名左值，其 class/interface 名义实现 `TransactionProtocol`（`begin/commit/rollback`）。自然落到块尾 commit；任何提前退出（含 `@Result`/`@Expect` 错误冒泡）rollback。嵌套 transaction、`const`/`@Unique`/`@Share`/`@Weak` 接收者、同一块叠加 `@Retention` 均报 `E2120`–`E2122`；function/method/class 作用域与 `@Lock` 组合仍为 ⏳。
 - Mutex v0：内建不可拷贝 `Mutex`，降为 `std::mutex`，手动 `lock()`/`unlock()`/`tryLock()`；拷贝或赋值报 `E2091`。没有 RAII guard、没有静态数据竞争分析；忘记 unlock 会阻塞其它线程。`Mutex` 可作局部变量或类字段（含 Mutex 的对象用 `@Share` 共享）；参数/返回值位置 ⏳。
 - Thread v0：内建 move-only `Thread`，由 `() -> void` 入口构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`。入口闭包必须拥有捕获（`[]`、`[=]`、`[x]`、`@Share` 拷贝）；`[&]`、`[&x]`、`[this]` 与调用期借用的函数值报 `E2090`。可 join 的线程必须在析构前 join/detach；共享可变状态不保证无数据竞争，同步原语、scoped thread 与非局部 `Thread` 位置仍属 ⏳。
