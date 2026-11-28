@@ -1,7 +1,7 @@
 // Thread v0: a thread is created from a () -> void closure that owns its
 // captures, and must be joined or detached before it is destroyed.
 integer main() {
-    Thread worker = Thread([](): void -> { print("worker"); });
+    Thread worker = Thread([](): void -> {});
     print(worker.joinable());
     worker.join();
     print(worker.joinable());

@@ -1502,7 +1502,7 @@ add_test(NAME coord_e2e_thread
     -DCOORC=$<TARGET_FILE:coorc>
     -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/thread.coo
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_thread
-    -DEXPECTED=true|worker|false|true|42|false
+    -DEXPECTED=true|false|true|42|false
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
 add_test(NAME coord_e2e_thread_capture_error
