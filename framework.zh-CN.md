@@ -888,7 +888,7 @@ class Service { ... }
 - `@Proxy(handler)` 默认使用 `ProxyPolicy.Skip`；`@Proxy(handler, Error|Skip|Abort|Default(expr))` 为缺失的构造/解构路径选择策略。四策略见 §4.5.2。
 - `ProxyHandler` 是标记基接口并继承 `Processor`；`MethodProxyHandler`、`DestructureProxyHandler`、`ConstructureProxyHandler`、`ClassProxyHandler`、`ObjectProxyHandler`、`FunctionProxyHandler` 继承它。支持 `interface X extends ProxyHandler`，实现任一子接口即满足 `@Proxy` 的 handler 要求。一个 annotation 可以同时实现 `ProxyHandler` 与 `AnnotationProcessor`。
 - `@Construct` 与 `@Destructure` 是 **handler 钩子**：在默认构造/解构行为之前执行，默认行为仍然发生；钩子可按签名校验、记录或修改值。
-- 当前进度：`@Proxy(Handler[, Policy])` 校验、class handler 静态 `@Call/@Get/@Set`、annotation/运行期 retention、`@Construct`（`@Constructure` 构造前）、逐绑定 `@Destructure`、策略默认 `Skip` 与成员查询 trap 均已实现。成员查询只接受编译期字符串字面量：`box.has("value")` → `@Has`、`box.keys()` → `@Keys`、`box.describe("value")` → `@Describe`、`box.deleteProperty("value")` → `@Delete`；无 trap 时回退静态成员（`@Delete` 无 trap 是编译错误，因为其语义只是通知）。trap 签名分别为 `boolean`/`Array<string>`/`Field`/`void`，按需带可选 `string` 参数；运行期字符串查找报 `E2063`。runtime handler 构造钩子与部分隐式 optional→非 optional 边界仍为 🚧。
+- 当前进度：`@Proxy(Handler[, Policy])` 校验、class handler 静态 `@Call/@Get/@Set`、annotation/运行期 retention、`@Construct`（`@Constructure` 构造前）、逐绑定 `@Destructure`、策略默认 `Skip`、成员查询 trap 与 method-level `@Proxy` 均已实现。成员查询只接受编译期字符串字面量：`box.has("value")` → `@Has`、`box.keys()` → `@Keys`、`box.describe("value")` → `@Describe`、`box.deleteProperty("value")` → `@Delete`；无 trap 时回退静态成员（`@Delete` 无 trap 是编译错误，因为其语义只是通知）。trap 签名分别为 `boolean`/`Array<string>`/`Field`/`void`，按需带可选 `string` 参数；运行期字符串查找报 `E2063`。method-level `@Proxy` 在静态调用点展开 `@Call`（方法 trap → class 级 runtime trap → 原调用）；static/virtual/interface/构造/析构目标明确报 `E2063`/`E2040`，不静默忽略。runtime handler 构造钩子与部分隐式 optional→非 optional 边界仍为 🚧。
 
 #### 4.8.1 `@Destructure` 与解构
 
@@ -1289,13 +1289,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **289 项**（1 个单元测试 + 288 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **298 项**（1 个单元测试 + 297 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 289 | 289 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 289 | 289 | 全量，`ctest -j 8` |
-| macOS | 预期 289 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 298 | 298 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 298 | 298 | 全量，`ctest -j 8` |
+| macOS | 预期 298 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2161,7 +2161,7 @@ coorc config list|get|set
 | 代码块保留（`@Retention(Compile/Runtime)` 块） | ✅ | `examples/retention_block.coo` 与 `coord_e2e_retention_block`；`Invocation`/`enum` 块报 `E2044` |
 | `@Optional` 参数/字段/返回值（基础 `Skip`/`Default`） | ✅ | `coord_e2e_optional_params`、`_fields`、`_return`；`Error`/`Abort` 走同一代理路径，但未在这些位置单独做 e2e |
 | 所有位置的完整 `@Optional` 策略矩阵；`@Proxy` 的 `Default(expr)` 构造/解构；runtime 构造前钩子；任意非默认构造类的 `Skip` 默认值 | 🚧 | 剩余 policy/回退边界 |
-| `@Has/@Delete/@Keys/@Describe` trap | ✅/🚧 | class 级 `@Proxy` 的成员查询已 lowering，只接受编译期字符串字面量；`@Has`/`@Keys`/`@Describe` 可回退静态成员，`@Delete` 仅通知语义且必须有 trap。method 级 proxy/接口静态类型路径仍为 🚧。 |
+| `@Has/@Delete/@Keys/@Describe` trap | ✅/🚧 | class 级 `@Proxy` 的成员查询已 lowering，只接受编译期字符串字面量；`@Has`/`@Keys`/`@Describe` 可回退静态成员，`@Delete` 仅通知语义且必须有 trap。method 级 proxy/接口静态类型路径仍为 🚧；直接静态调用点的方法级 proxy 已实现。 |
 | ASan/UBSan + 解析器/编译器 fuzz | ✅ | `COORD_SANITIZE`、`COORD_FUZZ`、`linux-sanitize`；解析器 + 编译器 harness；诊断上限 256 |
 | 交叉编译 `--target`/`--sysroot` | 🚧 | native 项目按 target/工具链配置构建；外部 target 可用 `--emit-cpp` compile-only（`coord_e2e_native_cross`）；链接外部 target 需要已安装的交叉工具链，MSVC 不能交叉编译 |
 | workspace / feature / git 依赖 | ⏳ | workspace `members` 只解析 |
@@ -2182,9 +2182,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 289 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 298 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **289 项**，且均 **289/289 通过**；macOS 注册同一套 289 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **298 项**，且均 **298/298 通过**；macOS 注册同一套 298 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 
