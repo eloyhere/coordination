@@ -478,12 +478,12 @@ integer n = 1;
 - **显式捕获**：`[]`、`[=]`、`[&]`、`[x]`/`[&x]`、`[this]`、`[=, &x]`/`[&, x]`，规则同 C++；显式按值捕获只读（`E2088`），捕获列表校验（`E2087`）。
 - **按引用捕获**不得逃逸声明它的 Scope：返回、存入字段/容器或赋给外层变量报 `E2039`。
 - **函数指针值**必须无捕获；无捕获 lambda 或函数引用可转为函数指针表示。
-- **方法引用**：`Type::staticMethod` 产生函数值；`object::method` 产生绑定接收者的函数值，接收者遵循按引用逃逸规则；未绑定实例引用 ⏳。
+- **方法引用**：`Type::staticMethod` 产生函数值；`object::method` 产生绑定接收者的函数值，接收者遵循按引用逃逸规则；未绑定 `Type::method` 产生 receiver-first 函数值 `(T, A...) -> R`，`f(obj, args...)` 把 receiver 作为第一个参数。未绑定引用的 receiver 是值参数；需要观察原接收者修改时使用绑定引用。
 - **遮蔽**：lambda 参数可以遮蔽外层局部变量/参数（`W0004`）；外层名字在 lambda 内不可见。
 - **返回**：块体用 `return`；表达式体自动返回；必须与声明的函数返回类型兼容。
 - **Callable interfaces**：Lambda 模块实现时使用单个 `operator()` 方法；callable interface 不通过注解标记或发现。
 
-状态：**🚧**。解析器当前已支持函数类型目标、表达式/块体、捕获列表、捕获校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态与绑定方法引用、函数类型字段调用；callable interface `operator()` lowering、未绑定实例引用、函数指针 thunk 与完整 Lambda 模块语义尚未完成。
+状态：**✅/🚧**。已支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定/未绑定方法引用、callable interface `operator()` lowering 与无捕获函数指针 thunk。仍待：泛型 lambda、名义实现 callable interface 的 class 值、通过函数值调用 default 方法、完整跨线程/借用闭包分析。
 
 #### 4.3.3 控制流与模式匹配
 
@@ -1287,13 +1287,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **263 项**（1 个单元测试 + 262 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **268 项**（1 个单元测试 + 267 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 263 | 263 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 263 | 263 | 全量，`ctest -j 8` |
-| macOS | 预期 263 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 268 | 268 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 268 | 268 | 全量，`ctest -j 8` |
+| macOS | 预期 268 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -1597,7 +1597,7 @@ for field in r.fields() { Println(field.name()); }
 | `{a, b}` / `{y = "named", x = 9}` | `@Constructure` 类型化/命名构造；类型标签可省略；匹配带注解的构造函数 |
 | `{x: 1}` | 聚合对象字面量（字段初始化），与 `@Constructure` 条目不同 |
 | `[captures](const integer& x): integer -> expr` | lambda（目标类型 Java；显式捕获按 C++；省略捕获时外部变量按值复制且副本可变） |
-| `Type::method` / `object::method` | 函数类型目标下的方法引用；静态引用降为函数指针，绑定引用按引用捕获接收者并遵循闭包逃逸规则；未绑定实例引用 ⏳ |
+| `Type::method` / `object::method` | 函数类型目标下的方法引用；静态引用降为函数指针，绑定引用按引用捕获接收者，未绑定引用把 receiver 作为首参按值传入；均遵循闭包逃逸规则 |
 | `if let` / `match` | 解构 `Result`/`Expect`/联合；`match` 对枚举强制穷尽（`if let` 已移除） |
 | `defer expr;` | 当前 Scope 退出时按声明逆序执行；与局部析构同一栈 |
 | `f"{name}: {count}"` | 编译期解析占位符并做类型检查；`{{`/`}}` 转义 |
@@ -2156,7 +2156,7 @@ coorc config list|get|set
 | workspace / feature / 签名 / git 依赖 | ⏳ | workspace `members` 只解析 |
 | Thread 模型 | 🚧 | 内建 move-only `Thread`，由 `() -> void` 构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`，跨线程捕获检查 `E2090`；内建不可拷贝 `Mutex`，手动 `lock()`/`unlock()`/`tryLock()`（`E2091`、`coord_e2e_mutex`）、RAII `ScopedLock`（`E2092`）、`ScopedThread`/`std::jthread` 自动 join（`coord_e2e_scoped_thread`）、seq_cst `Atomic` 的 `load`/`store`/`fetchAdd`/`fetchSub`/`exchange`/`compareExchange`（`coord_e2e_atomic`、`coord_e2e_atomic_ops`）与 `@Lock(Exclusive, mutex, [captures])` 块注解（值/可变/只读捕获、`@ReadOnly` 方法效果与写集检查，`E2094`、`coord_e2e_lock_capture`）、显式 `@Copy(Deep|Shallow)` 与 `@Unique` 链深拷贝（`E2095`、`coord_e2e_copy_deep`）；数据竞争安全、其它类型 atomic、condition variable、scoped thread 与非局部位置 ⏳ |
 | `@Transaction` 块协议 | ✅/🚧 | `TransactionProtocol.begin/commit/rollback`；块级 `@Transaction(tx)` guard 自然落到块尾 commit，任何提前退出（含 `@Result`/`@Expect` 冒泡）rollback（`E2120`–`E2122`）；function/method/class 作用域、与 `@Lock` 组合、标准协议实现仍为 ⏳ |
-| lambda / 函数值 / `if` 表达式 | 🚧 | 目标模型：lambda 是函数值，类型为 `(A) -> R`；callable interface 使用 `operator()`，不做注解标记。解析器当前支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定方法引用与函数类型字段调用；callable interface `operator()` lowering、未绑定实例引用、函数指针 thunk 尚未完成。`if` 表达式（表达式分支）已可用（`coord_e2e_if_expression`；块分支 ⏳）。`match` 支持常量/`|`/范围/绑定/guard 与枚举、布尔、标量穷尽性（`coord_e2e_match_patterns`）；类型模式与类解构 ⏳ |
+| lambda / 函数值 / `if` 表达式 | 🚧 | 目标模型：lambda 是函数值，类型为 `(A) -> R`；callable interface 使用 `operator()`，不做注解标记。解析器当前支持函数类型目标、表达式/块体、捕获列表/校验（`E2087`/`E2088`）、按引用逃逸检查（`E2039`）、赋值/实参/返回、静态/绑定/未绑定方法引用、callable interface `operator()` lowering、函数指针 thunk 与函数类型字段调用均已支持；泛型 lambda、名义实现 callable interface 的 class 值、通过函数值调用 default 方法仍未完成。`if` 表达式（表达式分支）已可用（`coord_e2e_if_expression`；块分支 ⏳）。`match` 支持常量/`|`/范围/绑定/guard 与枚举、布尔、标量穷尽性（`coord_e2e_match_patterns`）；类型模式与类解构 ⏳ |
 | Safe/Unsafe | 🚧 | 支持 `@Safe`/`@Unsafe` 作用域、向下传播与块覆盖（`E2096`）；v0 强制原始指针解引用与 FFI/`@Native` 调用，指针算术/unsafe cast 已记录但尚未完全强制 |
 | `@Native` / FFI bridge | ✅/🚧 | `@Native(file:, abi:, symbol:)` 只声明头文件/ABI；`[build].target`、`[toolchain.<target>].cc/cxx`（可带 `sysroot`/`cflags`/`cxxflags`/`ldflags`）与 `[native].include/objects/libraries` 驱动构建。生成 `extern "C"` bridge：C 函数包装、`string` 以 `const char*` 传递、C++ class 通过 move-only 不透明句柄（`new (std::nothrow)`/`delete`、构造/析构/方法包装、无 `try`/`catch`）。`E2112`–`E2119` fail closed；旧 `@Native("symbol")` 为 `E2114`。测试：`coord_e2e_native_config`、`coord_e2e_native_annotations`、`coord_e2e_native_c_functions`、`coord_e2e_native_cpp_class`、`coord_e2e_native_cross`、`coord_e2e_native_unsafe`。遗留：per-object target 校验、Result proxy 错误映射、回调、交叉工具链链接验证、单文件 native 使用 |
 | `@Copy` / `@Wrap` 语义 | 🚧 | `@Copy(Deep/Shallow)` 已实现；`@Wrap` 标 deferred（声明已移除）；`AnnotationProcessor` 层级已实现 |
@@ -2170,9 +2170,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 263 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 268 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **263 项**，且均 **263/263 通过**；macOS 注册同一套 263 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **268 项**，且均 **268/268 通过**；macOS 注册同一套 268 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 
