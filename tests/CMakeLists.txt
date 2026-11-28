@@ -1883,3 +1883,101 @@ add_test(NAME coord_e2e_complex_normalize_zero
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_complex_normalize_zero
     -DEXPECT_STDERR=complex normalize of zero vector
     -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+# Built-in numeric methods. `fix` keeps its shape and rounds to 0.5 ULP;
+# `integer` promotes power/log/exp to float; `float` uses IEEE semantics.
+add_test(NAME coord_e2e_numeric_fix_methods
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix_methods.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix_methods
+    -DEXPECTED=1.5|1.5|1.5|1.5|8|0.5|8|9|1.414|2.3|3.4|3|2.079
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_numeric_integer_float_methods
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_integer_float_methods.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_integer_float_methods
+    -DEXPECTED=7|7|7|7|8|9|3|0.693147|2.5|2.5|2.5|2.5|8|9|3|0.693147
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_numeric_fix128_methods
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix128_methods.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix128_methods
+    -DEXPECTED=1267650600228229401496703205376|8|0|0.693147|1.414214|0.125|10000
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_numeric_fix_min_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix_min_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix_min_overflow
+    -DEXPECT_STDERR=fix overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_integer_min_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_integer_min_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_integer_min_overflow
+    -DEXPECT_STDERR=integer overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_fix_log_zero
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix_log_zero.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix_log_zero
+    -DEXPECT_STDERR=fix domain error
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_fix_log_negative
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix_log_negative.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix_log_negative
+    -DEXPECT_STDERR=fix domain error
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_integer_log_negative
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_integer_log_negative.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_integer_log_negative
+    -DEXPECT_STDERR=integer domain error
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_fix_power_domain
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_fix_power_domain.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_fix_power_domain
+    -DEXPECT_STDERR=fix domain error
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_numeric_method_argument_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_method_argument_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_method_argument_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_numeric_method_arity_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_method_arity_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_method_arity_error
+    -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_numeric_method_receiver_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/numeric_method_receiver_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_numeric_method_receiver_error
+    -DEXPECT_SUBSTRING=E2004
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)

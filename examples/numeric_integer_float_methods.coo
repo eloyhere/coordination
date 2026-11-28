@@ -1,0 +1,35 @@
+// Built-in numeric methods on `integer` and `float`.
+//
+// The integer power/logarithm family promotes to `float`; absolute/magnitude/
+// negative keep `integer` and check the minimum. Float methods use IEEE
+// semantics and never abort on domain errors.
+integer main() {
+    integer negativeInteger = -7;
+    print(negativeInteger.absolute());    // 7
+    print(negativeInteger.magnitude());   // 7
+    print(negativeInteger.negative());    // 7
+    print(-negativeInteger);              // 7
+
+    integer two = 2;
+    integer three = 3;
+    integer eight = 8;
+    print(two.powerAsBase(three));           // 2^3 = 8
+    print(two.powerAsExponential(three));    // 3^2 = 9: receiver is exponent
+    print(eight.logarithmAsBase(two));       // log2(8) = 3
+    print(two.logarithmAsExponential());     // ln(2) = 0.693147
+
+    float negativeFloat = -2.5;
+    print(negativeFloat.absolute());      // 2.5
+    print(negativeFloat.magnitude());     // 2.5
+    print(negativeFloat.negative());      // 2.5
+    print(-negativeFloat);                // 2.5
+
+    float floatTwo = 2.0;
+    float floatThree = 3.0;
+    float floatEight = 8.0;
+    print(floatTwo.powerAsBase(floatThree));         // 2^3 = 8
+    print(floatTwo.powerAsExponential(floatThree));  // 3^2 = 9
+    print(floatEight.logarithmAsBase(floatTwo));     // log2(8) = 3
+    print(floatTwo.logarithmAsExponential());        // ln(2) = 0.693147
+    return 0;
+}

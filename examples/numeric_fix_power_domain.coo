@@ -1,0 +1,7 @@
+// A negative fix base raised to a fractional power has no real result; the
+// domain is checked instead of returning a NaN-ish fixed value.
+integer main() {
+    @Power(2) fix negativeValue = -2.0;
+    print(negativeValue.powerAsBase(0.5));
+    return 0;
+}

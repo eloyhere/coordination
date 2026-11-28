@@ -1,0 +1,6 @@
+// logarithms require x > 0; a negative value is a checked domain error.
+integer main() {
+    @Power(2) fix negativeValue = -1.0;
+    print(negativeValue.logarithmAsExponential());
+    return 0;
+}

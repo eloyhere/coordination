@@ -1,0 +1,6 @@
+// Numeric method arguments must be numeric; a string is rejected in Sema.
+integer main() {
+    integer two = 2;
+    print(two.powerAsBase("two"));
+    return 0;
+}

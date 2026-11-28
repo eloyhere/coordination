@@ -6167,6 +6167,48 @@ Type* Checker::checkAssign(Expr* expr) {
   return lhs;
 }
 
+bool Checker::checkNumericMethodCall(Expr* expr, Expr* callee,
+                                     Type* baseType) {
+  if (baseType == nullptr || !baseType->isNumeric() || callee == nullptr) {
+    return false;
+  }
+  const std::string& name = callee->name;
+  const bool noArguments =
+      name == "absolute" || name == "magnitude" || name == "negative" ||
+      name == "logarithmAsExponential";
+  const bool oneArgument = name == "powerAsBase" ||
+                           name == "powerAsExponential" ||
+                           name == "logarithmAsBase";
+  if (!noArguments && !oneArgument) {
+    return false;
+  }
+  if (noArguments) {
+    if (!expr->args.empty()) {
+      diagnostics_.error(expr->span, "E2005",
+                         "'" + name + "' takes no arguments");
+    }
+  } else if (expr->args.size() != 1) {
+    diagnostics_.error(expr->span, "E2005",
+                       "'" + name + "' takes one argument");
+  } else {
+    Type* argument = checkExpr(expr->args[0].get());
+    if (argument == nullptr || !argument->isNumeric()) {
+      diagnostics_.error(expr->args[0]->span, "E2005",
+                         "'" + name + "' expects a numeric argument");
+    }
+  }
+  // absolute/magnitude/negative preserve the receiver type. The power and
+  // logarithm families preserve a fix shape, but promote integer to float
+  // because their result is generally not an exact integer.
+  Type* result = baseType;
+  if (name != "absolute" && name != "magnitude" && name != "negative" &&
+      baseType->kind != TypeKind::Fix) {
+    result = floatType_;
+  }
+  expr->resolvedType = result;
+  return true;
+}
+
 Type* Checker::checkCall(Expr* expr) {
   Expr* callee = expr->lhs.get();
   if (callee == nullptr) {
@@ -6966,6 +7008,9 @@ Type* Checker::checkCall(Expr* expr) {
 
   if (callee->kind == ExprKind::Member) {
     Type* baseType = checkExpr(callee->lhs.get());
+    if (checkNumericMethodCall(expr, callee, baseType)) {
+      return expr->resolvedType;
+    }
     if (callee->lhs != nullptr && callee->lhs->optionalCall) {
       Type* fieldType = callee->lhs->resolvedType;
       Type* valueType =

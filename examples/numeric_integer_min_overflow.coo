@@ -1,0 +1,7 @@
+// absolute() on the integer minimum is checked: it cannot be negated.
+integer main() {
+    @Length(64) integer minimum = -9223372036854775807;
+    minimum = minimum - 1;
+    print(minimum.absolute());
+    return 0;
+}

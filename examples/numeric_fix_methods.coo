@@ -1,0 +1,33 @@
+// Built-in numeric methods on `fix`.
+//
+// Every method keeps the receiver shape. Integer exponents use exponentiation
+// by squaring in the target shape (negative exponents take a same-shape
+// reciprocal), fractional powers and logarithms use wide approximation and
+// round the raw value to 0.5 ULP, half away from zero.
+integer main() {
+    @Power(3) fix negativeValue = -1.5;
+    print(negativeValue.absolute());    // 1.5
+    print(negativeValue.magnitude());   // 1.5
+    print(negativeValue.negative());    // 1.5
+    print(-negativeValue);              // 1.5
+
+    @Power(3) fix two = 2.0;
+    @Power(3) fix three = 3.0;
+    @Power(3) fix half = 0.5;
+    print(two.powerAsBase(3));             // 2^3 = 8
+    print(two.powerAsBase(-1));            // 2^-1 = 0.5
+    print(three.powerAsExponential(two));  // 2^3 = 8
+    print(two.powerAsExponential(three));  // 3^2 = 9: receiver is the exponent
+    print(half.powerAsExponential(two));   // 2^0.5 = 1.414
+
+    // 1.5^2 = 2.25; at @Power(1) the raw value is 22.5 and rounds half away
+    // from zero to 23, so the result prints 2.3. 1.5^3 = 3.375 rounds to 3.4.
+    @Power(1) fix onePointFive = 1.5;
+    print(onePointFive.powerAsBase(2));    // 2.3
+    print(onePointFive.powerAsBase(3));    // 3.4
+
+    @Power(3) fix eight = 8.0;
+    print(eight.logarithmAsBase(two));        // log2(8) = 3
+    print(eight.logarithmAsExponential());    // ln(8) = 2.079
+    return 0;
+}

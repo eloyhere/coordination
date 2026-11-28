@@ -1,0 +1,6 @@
+// The numeric methods are not members of non-numeric builtins.
+integer main() {
+    bool flag = true;
+    print(flag.absolute());
+    return 0;
+}

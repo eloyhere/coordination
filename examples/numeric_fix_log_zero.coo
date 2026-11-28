@@ -1,0 +1,6 @@
+// logarithms require x > 0; zero is a checked domain error.
+integer main() {
+    @Power(2) fix zero = 0.0;
+    print(zero.logarithmAsExponential());
+    return 0;
+}

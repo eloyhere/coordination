@@ -1,0 +1,8 @@
+// absolute() on a fix minimum raw value is checked: negating the minimum raw
+// cannot be represented in the same shape, so the program aborts.
+integer main() {
+    @Length(8) @Power(0) fix minimum = -127.0;
+    minimum = minimum - 1.0;
+    print(minimum.absolute());
+    return 0;
+}

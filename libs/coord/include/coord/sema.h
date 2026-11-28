@@ -366,6 +366,12 @@ private:
                                                    const std::string& name,
                                                    int& count) const;
   Type* checkCall(Expr* expr);
+  /// Recognizes the built-in methods of the scalar numeric types
+  /// (`absolute`, `magnitude`, `negative`, `powerAsBase`,
+  /// `powerAsExponential`, `logarithmAsBase`, `logarithmAsExponential`).
+  /// These are language intrinsics: they never enter the ordinary class method
+  /// overload set. Returns true when the call was checked here.
+  bool checkNumericMethodCall(Expr* expr, Expr* callee, Type* baseType);
   Type* checkMember(Expr* expr);
   Type* checkUnary(Expr* expr);
   Type* checkBinary(Expr* expr);

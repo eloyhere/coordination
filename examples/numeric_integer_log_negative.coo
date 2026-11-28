@@ -1,0 +1,6 @@
+// The integer logarithm family checks its domain too.
+integer main() {
+    integer negativeInteger = -3;
+    print(negativeInteger.logarithmAsExponential());
+    return 0;
+}

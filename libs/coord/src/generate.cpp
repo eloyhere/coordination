@@ -775,6 +775,61 @@ void CppEmitter::emitPrelude() {
   out_ << "  }\n";
   out_ << "  return static_cast<T>(-value);\n";
   out_ << "}\n";
+  out_ << "[[noreturn]] inline void integerOverflow() {\n";
+  out_ << "  std::cerr << \"integer overflow\\n\";\n";
+  out_ << "  std::abort();\n";
+  out_ << "}\n";
+  out_ << "[[noreturn]] inline void integerDomain() {\n";
+  out_ << "  std::cerr << \"integer domain error\\n\";\n";
+  out_ << "  std::abort();\n";
+  out_ << "}\n";
+  out_ << "inline std::int64_t integerAbsolute(std::int64_t value) {\n";
+  out_ << "  if (value == std::numeric_limits<std::int64_t>::min()) {\n";
+  out_ << "    integerOverflow();\n";
+  out_ << "  }\n";
+  out_ << "  return value < 0 ? -value : value;\n";
+  out_ << "}\n";
+  out_ << "inline std::int64_t integerNegative(std::int64_t value) {\n";
+  out_ << "  return checkedNeg(value, \"integer overflow\");\n";
+  out_ << "}\n";
+  out_ << "inline double integerPowerAsBase(std::int64_t base,\n";
+  out_ << "                                 double exponent) {\n";
+  out_ << "  if (base == 0 && exponent < 0.0) integerDomain();\n";
+  out_ << "  const double result =\n";
+  out_ << "      std::pow(static_cast<double>(base), exponent);\n";
+  out_ << "  if (std::isnan(result)) integerDomain();\n";
+  out_ << "  if (std::isinf(result)) integerOverflow();\n";
+  out_ << "  return result;\n";
+  out_ << "}\n";
+  out_ << "inline double integerPowerAsBase(std::int64_t base,\n";
+  out_ << "                                 std::int64_t exponent) {\n";
+  out_ << "  return integerPowerAsBase(base, static_cast<double>(exponent));\n";
+  out_ << "}\n";
+  out_ << "inline double integerPowerAsExponential(std::int64_t exponent,\n";
+  out_ << "                                        std::int64_t base) {\n";
+  out_ << "  return integerPowerAsBase(base, exponent);\n";
+  out_ << "}\n";
+  out_ << "inline double integerPowerAsExponential(std::int64_t exponent,\n";
+  out_ << "                                        double base) {\n";
+  out_ << "  if (base == 0.0 && exponent < 0) integerDomain();\n";
+  out_ << "  const double result = std::pow(base, static_cast<double>(exponent));\n";
+  out_ << "  if (std::isnan(result)) integerDomain();\n";
+  out_ << "  if (std::isinf(result)) integerOverflow();\n";
+  out_ << "  return result;\n";
+  out_ << "}\n";
+  out_ << "inline double integerLogAsBase(std::int64_t value,\n";
+  out_ << "                              double base) {\n";
+  out_ << "  if (value <= 0 || !(base > 0.0) || base == 1.0) integerDomain();\n";
+  out_ << "  return std::log(static_cast<double>(value)) / std::log(base);\n";
+  out_ << "}\n";
+  out_ << "inline double integerLogAsBase(std::int64_t value,\n";
+  out_ << "                              std::int64_t base) {\n";
+  out_ << "  return integerLogAsBase(value, static_cast<double>(base));\n";
+  out_ << "}\n";
+  out_ << "inline double integerLogAsExponential(std::int64_t value) {\n";
+  out_ << "  if (value <= 0) integerDomain();\n";
+  out_ << "  return std::log(static_cast<double>(value));\n";
+  out_ << "}\n";
   out_ << "template <class A, class B,\n";
   out_ << "          class = std::enable_if_t<\n";
   out_ << "              !std::is_same_v<std::decay_t<A>, UInt128> &&\n";
@@ -1160,6 +1215,10 @@ constexpr int fixMulLength(int left, int right) {
 }
 [[noreturn]] inline void fixOverflow() {
   std::cerr << "fix overflow\n";
+  std::abort();
+}
+[[noreturn]] inline void fixDomain() {
+  std::cerr << "fix domain error\n";
   std::abort();
 }
 inline std::uint64_t fixAbsU(std::int64_t value) {
@@ -1874,6 +1933,105 @@ inline UInt128 fixWideDivideRounded(FixU256 numerator, const FixFactor& divisor,
   return negative && !fixWideZero(magnitude) ? fixWideNegate(magnitude)
                                              : magnitude;
 }
+/// Full 256x256 -> 256 multiply. The caller falls back to the shape-rounded
+/// path when the exact raw power no longer fits 256 bits.
+inline FixU256 fixU256MulFull(const FixU256& left, const FixU256& right,
+                              bool& overflow) {
+  std::uint64_t product[8] = {0, 0, 0, 0, 0, 0, 0, 0};
+  for (int i = 0; i < 4; ++i) {
+    std::uint64_t carry = 0;
+    for (int j = 0; j < 4; ++j) {
+      std::uint64_t high = 0;
+      const std::uint64_t low = fixMul64(left.words[i], right.words[j], high);
+      const std::uint64_t sum = product[i + j] + low;
+      std::uint64_t extra = sum < low ? 1 : 0;
+      const std::uint64_t sumWithCarry = sum + carry;
+      extra += sumWithCarry < carry ? 1 : 0;
+      product[i + j] = sumWithCarry;
+      if (extra != 0 &&
+          high > std::numeric_limits<std::uint64_t>::max() - extra) {
+        overflow = true;
+      }
+      carry = high + extra;
+    }
+    int index = i + 4;
+    while (carry != 0 && index < 8) {
+      const std::uint64_t sum = product[index] + carry;
+      carry = sum < carry ? 1 : 0;
+      product[index] = sum;
+      ++index;
+    }
+    if (carry != 0) overflow = true;
+  }
+  FixU256 result;
+  for (int i = 0; i < 4; ++i) result.words[i] = product[i];
+  for (int i = 4; i < 8; ++i) {
+    if (product[i] != 0) overflow = true;
+  }
+  return result;
+}
+inline FixU256 fixU256Pow(FixU256 base, std::uint64_t exponent,
+                          bool& overflow) {
+  FixU256 result = makeFixU256(1);
+  while (exponent != 0) {
+    if ((exponent & 1U) != 0) {
+      result = fixU256MulFull(result, base, overflow);
+      if (overflow) return result;
+    }
+    exponent >>= 1U;
+    if (exponent != 0) {
+      base = fixU256MulFull(base, base, overflow);
+      if (overflow) return base;
+    }
+  }
+  return result;
+}
+/// Exact raw^n for a positive integer exponent: the pow is computed by
+/// squaring on the full 256-bit raw magnitude and the single rescale to the
+/// target power is rounded half away from zero. Returns false when the exact
+/// intermediate does not fit 256 bits, in which case the caller uses the
+/// shape-by-shape squaring fallback.
+inline bool fixExactPositivePower(UInt128 magnitude, std::uint64_t exponent,
+                                  std::int64_t power, std::int64_t radix,
+                                  bool negative, UInt128& out) {
+  bool overflow = false;
+  const FixU256 rawPower =
+      fixU256Pow(fixU256FromU128(magnitude), exponent, overflow);
+  if (overflow) return false;
+  if (power >= 0) {
+    FixFactor divisor;
+    divisor.value = makeFixU256(1);
+    if (power > 0) {
+      const std::uint64_t factorExponent = exponent - 1;
+      if (factorExponent >
+          static_cast<std::uint64_t>(
+              std::numeric_limits<std::int64_t>::max() / power)) {
+        divisor.tooLarge = true;
+      } else {
+        divisor = fixPowFactor(radix, power * static_cast<std::int64_t>(
+                                                 factorExponent));
+      }
+    }
+    out = fixWideDivideRounded(rawPower, divisor, negative);
+    return true;
+  }
+  const std::int64_t absPower = -power;
+  const std::uint64_t factorExponent = exponent - 1;
+  if (factorExponent > static_cast<std::uint64_t>(
+                           std::numeric_limits<std::int64_t>::max() /
+                           absPower)) {
+    return false;
+  }
+  FixFactor factor =
+      fixPowFactor(radix, absPower * static_cast<std::int64_t>(factorExponent));
+  if (factor.tooLarge) return false;
+  const FixU256 product = fixU256MulFull(rawPower, factor.value, overflow);
+  if (overflow) return false;
+  FixFactor one;
+  one.value = makeFixU256(1);
+  out = fixWideDivideRounded(product, one, negative);
+  return true;
+}
 inline UInt128 fixWideTruncDivRaw(UInt128 value, UInt128 divisor) {
   if (fixWideZero(divisor)) fixOverflow();
   if (fixWideZero(value)) return UInt128(0);
@@ -2275,6 +2433,64 @@ struct Fix {
               static_cast<double>(numerator));
     }
   }
+  /// Widest semantic value used by the numeric method intrinsics. The raw
+  /// arithmetic stays in the target width; this only feeds the approximation
+  /// paths (fractional powers and logarithms) that are rounded to 0.5 ULP.
+  long double toLongDouble() const {
+    if constexpr (Length == 128) {
+      return fixWideToLongDouble(rawValue()) *
+             (static_cast<long double>(denominator) /
+              static_cast<long double>(numerator));
+    } else {
+      return static_cast<long double>(rawValue()) *
+             (static_cast<long double>(denominator) /
+              static_cast<long double>(numerator));
+    }
+  }
+  static long double maxSemantic() {
+    if constexpr (Length == 128) {
+      return fixWideToLongDouble(fixWidePositiveLimit()) *
+             (static_cast<long double>(denominator) /
+              static_cast<long double>(numerator));
+    } else {
+      return static_cast<long double>(std::numeric_limits<Raw>::max()) *
+             (static_cast<long double>(denominator) /
+              static_cast<long double>(numerator));
+    }
+  }
+  /// Rounds a semantic value to the target raw width with 0.5 ULP, half away
+  /// from zero. Overflow/domain checks happen at the call sites.
+  static Fix fromLongDouble(long double value) {
+    if constexpr (Length == 128) {
+      const long double scaled = value *
+                                 static_cast<long double>(numerator) /
+                                 static_cast<long double>(denominator);
+      return fromRawWideBits(fixWideFromLongDouble(scaled));
+    } else {
+      const long double scaled = value *
+                                 static_cast<long double>(numerator) /
+                                 static_cast<long double>(denominator);
+      if (!std::isfinite(static_cast<double>(scaled)) ||
+          scaled >= 9223372036854775808.0L ||
+          scaled < -9223372036854775808.0L) {
+        fixOverflow();
+      }
+      return fromRaw(static_cast<std::int64_t>(std::llroundl(scaled)));
+    }
+  }
+  Fix absolute() const {
+    if constexpr (Length == 128) {
+      if (fixWideNegative(rawValue())) {
+        return fromRaw(fixNegChecked(rawValue()));
+      }
+      return fromRaw(rawValue());
+    } else {
+      const std::int64_t value = rawValue();
+      return fromRaw(value < 0 ? fixNegChecked(value) : value);
+    }
+  }
+  Fix magnitude() const { return absolute(); }
+  Fix negative() const { return fromRaw(fixNegChecked(rawValue())); }
 };
 template <std::int64_t P1, std::int64_t P2, std::int64_t R, int L1, int L2>
 Fix<(P1 > P2 ? P1 : P2), R, fixAddLength(L1, L2)> operator+(
@@ -2692,6 +2908,153 @@ Fix<TargetPower, TargetRadix, TargetLength> fixMultiplyTo(
     }
     return Target::fromRaw(value);
   }
+}
+inline bool fixIntegralExponent(long double value, std::int64_t& result) {
+  if (!std::isfinite(static_cast<double>(value))) return false;
+  if (value < -9223372036854775808.0L || value >= 9223372036854775808.0L) {
+    return false;
+  }
+  if (std::floor(value) != value) return false;
+  result = static_cast<std::int64_t>(value);
+  return true;
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowResult(long double result) {
+  if (std::isnan(result)) fixDomain();
+  if (!std::isfinite(static_cast<double>(result))) fixOverflow();
+  return Fix<P, R, L>::fromLongDouble(result);
+}
+// Integer exponents use exponentiation by squaring in the target shape: every
+// multiply is rounded to 0.5 ULP at the final raw width, and a negative
+// exponent takes the reciprocal in the same shape.
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowIntegerExponent(const Fix<P, R, L>& base,
+                                   std::int64_t exponent) {
+  if (exponent == 0) return Fix<P, R, L>::fromLongDouble(1.0L);
+  const bool negative = exponent < 0;
+  std::uint64_t magnitude =
+      negative ? static_cast<std::uint64_t>(-(exponent + 1)) + 1
+               : static_cast<std::uint64_t>(exponent);
+  const UInt128 rawBits = fixRawToU128(base.rawValue());
+  const UInt128 rawMagnitude = fixWideAbs(rawBits);
+  const bool negativeResult =
+      fixWideNegative(rawBits) && ((magnitude & 1U) != 0);
+  UInt128 exact;
+  if (fixExactPositivePower(rawMagnitude, magnitude, P, R, negativeResult,
+                            exact)) {
+    const Fix<P, R, L> positive = Fix<P, R, L>::fromRawWideBits(exact);
+    if (!negative) return positive;
+    return fixDivideTo<P, R, L>(Fix<0, R, L>::fromInteger(1), positive);
+  }
+  // Left-to-right binary exponentiation: start from the leading 1 bit so the
+  // multiplicative identity is never needed. This also keeps negative powers
+  // correct, where the shape cannot represent the semantic value 1.
+  int highestBit = 0;
+  for (std::uint64_t probe = magnitude; probe > 1; probe >>= 1) ++highestBit;
+  Fix<P, R, L> result = base;
+  for (int bit = highestBit - 1; bit >= 0; --bit) {
+    result = fixMultiplyTo<P, R, L>(result, result);
+    if (((magnitude >> static_cast<unsigned>(bit)) & 1U) != 0) {
+      result = fixMultiplyTo<P, R, L>(result, base);
+    }
+  }
+  if (negative) {
+    // 1 / result, with the numerator written at power 0 so the division
+    // helper rescales it to the target shape in wide arithmetic.
+    return fixDivideTo<P, R, L>(Fix<0, R, L>::fromInteger(1), result);
+  }
+  return result;
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base,
+                          std::int64_t exponent) {
+  return fixPowIntegerExponent(base, exponent);
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base, double exponent) {
+  return fixPowResult<P, R, L>(
+      std::pow(base.toLongDouble(), static_cast<long double>(exponent)));
+}
+template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
+          std::int64_t R2, int L2>
+Fix<P, R, L> fixPowAsBase(const Fix<P, R, L>& base,
+                          const Fix<P2, R2, L2>& exponent) {
+  const long double value = exponent.toLongDouble();
+  std::int64_t integral = 0;
+  if (fixIntegralExponent(value, integral)) {
+    return fixPowIntegerExponent(base, integral);
+  }
+  return fixPowResult<P, R, L>(std::pow(base.toLongDouble(), value));
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent,
+                                 std::int64_t base) {
+  const long double value = exponent.toLongDouble();
+  std::int64_t integral = 0;
+  if (fixIntegralExponent(value, integral)) {
+    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
+    if (std::fabs(static_cast<long double>(base)) <=
+        Fix<P, R, L>::maxSemantic()) {
+      return fixPowIntegerExponent(Fix<P, R, L>::fromInteger(base), integral);
+    }
+  }
+  return fixPowResult<P, R, L>(
+      std::pow(static_cast<long double>(base), value));
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent, double base) {
+  const long double value = exponent.toLongDouble();
+  const long double b = static_cast<long double>(base);
+  std::int64_t integral = 0;
+  if (fixIntegralExponent(value, integral)) {
+    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
+    if (std::floor(b) == b && std::fabs(b) <= Fix<P, R, L>::maxSemantic()) {
+      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(b), integral);
+    }
+  }
+  return fixPowResult<P, R, L>(std::pow(b, value));
+}
+template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
+          std::int64_t R2, int L2>
+Fix<P, R, L> fixPowAsExponential(const Fix<P, R, L>& exponent,
+                                 const Fix<P2, R2, L2>& base) {
+  const long double value = exponent.toLongDouble();
+  const long double b = base.toLongDouble();
+  std::int64_t integral = 0;
+  if (fixIntegralExponent(value, integral)) {
+    if (integral == 0) return Fix<P, R, L>::fromInteger(1);
+    if (std::fabs(b) <= Fix<P, R, L>::maxSemantic()) {
+      return fixPowIntegerExponent(Fix<P, R, L>::fromLongDouble(b), integral);
+    }
+  }
+  return fixPowResult<P, R, L>(std::pow(b, value));
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixLogAsBaseLongDouble(const Fix<P, R, L>& value,
+                                    long double base) {
+  const long double x = value.toLongDouble();
+  if (!(x > 0.0L) || !(base > 0.0L) || base == 1.0L) fixDomain();
+  return Fix<P, R, L>::fromLongDouble(std::log(x) / std::log(base));
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value, std::int64_t base) {
+  return fixLogAsBaseLongDouble(value, static_cast<long double>(base));
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value, double base) {
+  return fixLogAsBaseLongDouble(value, static_cast<long double>(base));
+}
+template <std::int64_t P, std::int64_t R, int L, std::int64_t P2,
+          std::int64_t R2, int L2>
+Fix<P, R, L> fixLogAsBase(const Fix<P, R, L>& value,
+                          const Fix<P2, R2, L2>& base) {
+  return fixLogAsBaseLongDouble(value, base.toLongDouble());
+}
+template <std::int64_t P, std::int64_t R, int L>
+Fix<P, R, L> fixLogAsExponential(const Fix<P, R, L>& value) {
+  const long double x = value.toLongDouble();
+  if (!(x > 0.0L)) fixDomain();
+  return Fix<P, R, L>::fromLongDouble(std::log(x));
 }
 template <std::int64_t TargetPower, std::int64_t TargetRadix, int TargetLength,
           std::int64_t P1, int L1>
@@ -5605,6 +5968,153 @@ void CppEmitter::emitExpr(const Expr* expr) {
       return;
     case ExprKind::Call: {
       const Expr* callee = expr->lhs.get();
+      if (callee != nullptr && callee->kind == ExprKind::Member &&
+          callee->lhs != nullptr && callee->lhs->resolvedType != nullptr &&
+          callee->lhs->resolvedType->isNumeric()) {
+        Type* receiver = callee->lhs->resolvedType;
+        const std::string& method = callee->name;
+        const auto emitNumericArgument = [&](std::size_t index) {
+          const Expr* argument =
+              index < expr->args.size() ? expr->args[index].get() : nullptr;
+          if (argument != nullptr && argument->resolvedType != nullptr &&
+              argument->resolvedType->kind == TypeKind::Fix) {
+            emitExpr(argument);
+            out_ << ".toFloat()";
+          } else {
+            emitExpr(argument);
+          }
+        };
+        const auto emitDoubleArgument = [&](std::size_t index) {
+          const Expr* argument =
+              index < expr->args.size() ? expr->args[index].get() : nullptr;
+          if (argument != nullptr && argument->resolvedType != nullptr &&
+              argument->resolvedType->kind == TypeKind::Fix) {
+            emitExpr(argument);
+            out_ << ".toFloat()";
+          } else if (argument != nullptr &&
+                     argument->resolvedType != nullptr &&
+                     argument->resolvedType->kind == TypeKind::Int) {
+            out_ << "static_cast<double>(";
+            emitExpr(argument);
+            out_ << ')';
+          } else {
+            emitExpr(argument);
+          }
+        };
+        if (receiver->kind == TypeKind::Fix) {
+          if (method == "absolute" || method == "magnitude" ||
+              method == "negative") {
+            out_ << '(';
+            emitExpr(callee->lhs.get());
+            out_ << ")." << method << "()";
+            return;
+          }
+          if (method == "logarithmAsExponential") {
+            out_ << "coord_rt::fixLogAsExponential<" << receiver->power << ", "
+                 << receiver->radix << ", " << receiver->length << ">(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "powerAsBase" || method == "powerAsExponential" ||
+              method == "logarithmAsBase") {
+            out_ << "coord_rt::fix"
+                 << (method == "powerAsBase"
+                         ? "PowAsBase"
+                         : method == "powerAsExponential" ? "PowAsExponential"
+                                                          : "LogAsBase")
+                 << '<' << receiver->power << ", " << receiver->radix << ", "
+                 << receiver->length << ">(";
+            emitExpr(callee->lhs.get());
+            out_ << ", ";
+            if (!expr->args.empty()) {
+              emitExpr(expr->args[0].get());
+            }
+            out_ << ')';
+            return;
+          }
+        } else if (receiver->kind == TypeKind::Int) {
+          if (method == "absolute" || method == "magnitude") {
+            out_ << "coord_rt::integerAbsolute(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "negative") {
+            out_ << "coord_rt::integerNegative(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "logarithmAsExponential") {
+            out_ << "coord_rt::integerLogAsExponential(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "powerAsBase" || method == "powerAsExponential" ||
+              method == "logarithmAsBase") {
+            out_ << "coord_rt::integer"
+                 << (method == "powerAsBase"
+                         ? "PowerAsBase"
+                         : method == "powerAsExponential"
+                               ? "PowerAsExponential"
+                               : "LogAsBase")
+                 << '(';
+            emitExpr(callee->lhs.get());
+            out_ << ", ";
+            if (!expr->args.empty()) {
+              emitNumericArgument(0);
+            }
+            out_ << ')';
+            return;
+          }
+        } else if (receiver->kind == TypeKind::Float) {
+          if (method == "absolute" || method == "magnitude") {
+            out_ << "std::fabs(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "negative") {
+            out_ << "(-";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "powerAsBase") {
+            out_ << "std::pow(";
+            emitExpr(callee->lhs.get());
+            out_ << ", ";
+            emitDoubleArgument(0);
+            out_ << ')';
+            return;
+          }
+          if (method == "powerAsExponential") {
+            // The receiver is the exponent: result = base^receiver.
+            out_ << "std::pow(";
+            emitDoubleArgument(0);
+            out_ << ", ";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+          if (method == "logarithmAsBase") {
+            out_ << "(std::log(";
+            emitExpr(callee->lhs.get());
+            out_ << ") / std::log(";
+            emitDoubleArgument(0);
+            out_ << "))";
+            return;
+          }
+          if (method == "logarithmAsExponential") {
+            out_ << "std::log(";
+            emitExpr(callee->lhs.get());
+            out_ << ')';
+            return;
+          }
+        }
+      }
       if (callee != nullptr && callee->kind == ExprKind::Name &&
           (callee->name == "Thread" || callee->name == "ScopedThread")) {
         out_ << (callee->name == "ScopedThread" ? "std::jthread("

@@ -1,0 +1,19 @@
+// The same fix methods on a 128-bit raw width, on a negative power shape, and
+// with a negative integer exponent. Results stay in the receiver shape.
+integer main() {
+    @Length(128) @Power(0) fix big = 2.0;
+    print(big.powerAsBase(100));   // 2^100, exact in 128 bits
+    print(big.powerAsBase(3));     // 8
+    print(big.powerAsBase(-3));    // 0.125 rounds to raw 0 at @Power(0)
+
+    @Length(128) @Power(6) fix bigFrac = 2.0;
+    print(bigFrac.logarithmAsExponential());  // ln(2) = 0.693147
+    print(bigFrac.powerAsBase(0.5));          // sqrt(2) = 1.414214
+
+    @Power(3) fix two = 2.0;
+    print(two.powerAsBase(-3));    // 2^-3 = 0.125
+
+    @Power(-2) fix hundred = 100.0;
+    print(hundred.powerAsBase(2)); // 100^2 = 10000
+    return 0;
+}
