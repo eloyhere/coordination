@@ -1319,7 +1319,11 @@ Type* Checker::makePointerType(Type* pointee) {
   if (it != pointerTypes_.end()) {
     return it->second;
   }
-  Type* type = makeType(TypeKind::Pointer, key + "*", nullptr);
+  Type* type = makeType(TypeKind::Pointer,
+                        pointee != nullptr && pointee->kind == TypeKind::Function
+                            ? "(" + key + ")*"
+                            : key + "*",
+                        nullptr);
   type->pointee = pointee;
   pointerTypes_[key] = type;
   return type;
@@ -4926,6 +4930,12 @@ bool Checker::assignable(Type* from, Type* to) const {
   if (from == nullptr || to == nullptr) {
     return false;
   }
+  // A raw function pointer owns no state, so it always fits a function value
+  // target with the same signature; the reverse direction is only allowed for
+  // a capture-free literal (checked by requireFunctionValueAssignable).
+  if (isFunctionPointerType(from) && to->kind == TypeKind::Function) {
+    return from->pointee == to;
+  }
   if (to->kind == TypeKind::Complex) {
     if (from->kind != TypeKind::Complex) {
       return false;
@@ -5001,6 +5011,41 @@ void Checker::requireAssignable(Type* from, Type* to, Span span,
   diagnostics_.error(span, "E2005",
                      "type mismatch in " + context + ": expected '" + toName +
                          "', found '" + fromName + "'");
+}
+
+bool Checker::isCaptureFreeFunctionValue(const Expr* value) const {
+  if (value == nullptr) {
+    return false;
+  }
+  if (value->kind == ExprKind::Lambda) {
+    return value->lambda != nullptr && value->lambda->captureFree;
+  }
+  if (value->kind == ExprKind::MethodRef) {
+    return value->staticRef || value->unboundRef;
+  }
+  return false;
+}
+
+void Checker::requireFunctionValueAssignable(Type* from, Type* to,
+                                             const Expr* value, Span span,
+                                             const std::string& context) {
+  if (isFunctionPointerType(to) && from != nullptr &&
+      from->kind == TypeKind::Function) {
+    if (!isCaptureFreeFunctionValue(value)) {
+      diagnostics_.error(
+          span, "E2079",
+          "cannot convert this function value to function pointer type '" +
+              to->name +
+              "'; only a capture-free lambda, a static method reference or "
+              "an unbound instance method reference can convert, or use a "
+              "function type target instead");
+      return;
+    }
+    if (from == to->pointee) {
+      return;
+    }
+  }
+  requireAssignable(from, to, span, context);
 }
 
 void Checker::checkClosureEscape(const Expr* value, std::string_view where) {
@@ -5233,13 +5278,14 @@ void Checker::checkLambda(Expr* expr, Type* expected) {
     expr->resolvedType = errorType_;
     return;
   }
-  if (expected == nullptr || expected->kind != TypeKind::Function) {
+  Type* signature = functionSignatureOf(expected);
+  if (signature == nullptr) {
     diagnostics_.error(expr->span, "E2079",
                        "lambda requires a function target type");
     expr->resolvedType = errorType_;
     return;
   }
-  if (expr->lambda->params.size() != expected->alternatives.size()) {
+  if (expr->lambda->params.size() != signature->alternatives.size()) {
     diagnostics_.error(expr->span, "E2079",
                        "lambda parameter count does not match the target");
   }
@@ -5247,12 +5293,12 @@ void Checker::checkLambda(Expr* expr, Type* expected) {
   pushScope(Scope::Kind::Function);
   lambdaContexts_.back().scopeBoundary = scopes_.size() - 1;
   const std::size_t count =
-      std::min(expr->lambda->params.size(), expected->alternatives.size());
+      std::min(expr->lambda->params.size(), signature->alternatives.size());
   for (std::size_t i = 0; i < count; ++i) {
     Param& param = expr->lambda->params[i];
     Type* paramType = param.type ? resolveType(param.type.get(), false)
                                  : errorType_;
-    requireAssignable(paramType, expected->alternatives[i], param.span,
+    requireAssignable(paramType, signature->alternatives[i], param.span,
                       "lambda parameter");
     declareVariable(param.name, paramType, false, nullptr, param.span, false,
                     ProxyPolicy::Error, nullptr);
@@ -5265,12 +5311,12 @@ void Checker::checkLambda(Expr* expr, Type* expected) {
   Type* savedReturn = currentReturnType_;
   Decl* savedFunction = currentFunction_;
   const bool savedDestructor = inDestructor_;
-  currentReturnType_ = expected->returnType;
+  currentReturnType_ = signature->returnType;
   currentFunction_ = nullptr;
   inDestructor_ = false;
   if (expr->lambda->bodyExpr != nullptr) {
     Type* body = checkExpr(expr->lambda->bodyExpr.get());
-    requireAssignable(body, expected->returnType,
+    requireAssignable(body, signature->returnType,
                       expr->lambda->bodyExpr->span, "lambda return");
   } else if (expr->lambda->body != nullptr) {
     checkStmt(expr->lambda->body.get());
@@ -5278,9 +5324,26 @@ void Checker::checkLambda(Expr* expr, Type* expected) {
   currentReturnType_ = savedReturn;
   currentFunction_ = savedFunction;
   inDestructor_ = savedDestructor;
-  expr->lambda->borrowDepth = evaluateLambdaBorrow(lambdaContexts_.back());
-  expr->lambda->usesThis = lambdaContexts_.back().usesThis;
+  const LambdaContext& context = lambdaContexts_.back();
+  expr->lambda->borrowDepth = evaluateLambdaBorrow(context);
+  expr->lambda->usesThis = context.usesThis;
+  expr->lambda->captureFree =
+      context.captured.empty() && context.namedCaptures.empty() &&
+      !context.capturesThis && !context.usesThis;
   expr->borrowDepth = expr->lambda->borrowDepth;
+  if (isFunctionPointerType(expected)) {
+    if (!expr->lambda->captureFree) {
+      diagnostics_.error(
+          expr->span, "E2079",
+          "a capturing lambda cannot convert to function pointer type '" +
+              expected->name +
+              "'; capture nothing or target a function type instead");
+    } else {
+      // A function pointer owns no captured state; it never carries a borrow.
+      expr->lambda->borrowDepth = 0;
+      expr->borrowDepth = 0;
+    }
+  }
   popScope();
   lambdaContexts_.pop_back();
   expr->resolvedType = expected;
@@ -5394,19 +5457,36 @@ Type* Checker::checkMethodRef(Expr* expr) {
         expr->resolvedType = errorType_;
         return errorType_;
       }
-      if (method->decl == nullptr || !method->decl->isStatic) {
-        diagnostics_.error(
-            expr->span, "E2005",
-            "unbound instance method references are not supported in v0; use "
-            "'object::method'");
-        expr->resolvedType = errorType_;
-        return errorType_;
-      }
       if (!canAccess(method->access, method->owner)) {
         diagnostics_.error(expr->span, "E2030",
                            "cannot access " +
                                std::string(accessName(method->access)) +
                                " method '" + expr->name + "'");
+      }
+      const bool isStatic =
+          method->decl != nullptr && method->decl->isStatic;
+      if (!isStatic) {
+        if (type->kind != TypeKind::Class) {
+          diagnostics_.error(
+              expr->span, "E2005",
+              "unbound instance method reference '" + type->name + "::" +
+                  expr->name +
+                  "' requires a class receiver; use 'object::method' or a "
+                  "static method");
+          expr->resolvedType = errorType_;
+          return errorType_;
+        }
+        std::vector<Type*> parameters;
+        parameters.reserve(method->paramTypes.size() + 1);
+        parameters.push_back(type);
+        parameters.insert(parameters.end(), method->paramTypes.begin(),
+                          method->paramTypes.end());
+        Type* function =
+            makeFunctionType(std::move(parameters), method->returnType);
+        expr->unboundRef = true;
+        expr->borrowDepth = 0;
+        expr->resolvedType = function;
+        return function;
       }
       Type* function = makeFunctionType(method->paramTypes, method->returnType);
       expr->staticRef = true;
@@ -6132,7 +6212,7 @@ Type* Checker::checkAssign(Expr* expr) {
   Type* rhs = nullptr;
   if (lhs != nullptr &&
       (lhs->kind == TypeKind::Function || lhs->kind == TypeKind::Interface ||
-       lhs->kind == TypeKind::Error) &&
+       lhs->kind == TypeKind::Error || isFunctionPointerType(lhs)) &&
       expr->rhs != nullptr && expr->rhs->kind == ExprKind::Lambda) {
     checkLambda(expr->rhs.get(), lhs);
     rhs = lhs;
@@ -6202,8 +6282,11 @@ Type* Checker::checkAssign(Expr* expr) {
                                 expr->span);
       coercedComplexLiteral = expr->rhs->resolvedType == lhs;
     }
-    requireAssignable(coercedFixLiteral || coercedComplexLiteral ? lhs : rhs,
-                      lhs, expr->span, "assignment");
+    requireFunctionValueAssignable(coercedFixLiteral || coercedComplexLiteral
+                                       ? lhs
+                                       : rhs,
+                                   lhs, expr->rhs.get(), expr->span,
+                                   "assignment");
   }
   if (expr->rhs != nullptr && expr->lhs != nullptr) {
     const int borrowDepth = expr->rhs->borrowDepth;
@@ -6640,10 +6723,7 @@ Type* Checker::checkCall(Expr* expr) {
       Type* argType = nullptr;
       if (expr->args[i] != nullptr &&
           expr->args[i]->kind == ExprKind::Lambda &&
-          paramType != nullptr &&
-          (paramType->kind == TypeKind::Function ||
-           paramType->kind == TypeKind::Interface ||
-           paramType->kind == TypeKind::Error)) {
+          paramType != nullptr && isLambdaTargetType(paramType)) {
         checkLambda(expr->args[i].get(), paramType);
         argType = paramType;
       } else {
@@ -6663,9 +6743,10 @@ Type* Checker::checkCall(Expr* expr) {
       }
       if (!(argType != nullptr && argType->kind == TypeKind::Null &&
             function->params[i].isOptional)) {
-        requireAssignable(coercedFixLiteral ? paramType : argType, paramType,
-                          expr->args[i]->span,
-                          "argument " + std::to_string(i + 1));
+        requireFunctionValueAssignable(coercedFixLiteral ? paramType : argType,
+                                       paramType, expr->args[i].get(),
+                                       expr->args[i]->span,
+                                       "argument " + std::to_string(i + 1));
       }
     }
     Type* returnType = function->type
@@ -7032,6 +7113,38 @@ Type* Checker::checkCall(Expr* expr) {
       return atomicType_;
     }
 
+    if (currentClass_ != nullptr) {
+      if (const FieldInfo* field = lookupField(currentClass_, callee->name)) {
+        Type* functionType = functionSignatureOf(field->type);
+        if (functionType != nullptr) {
+          const std::size_t count =
+              std::min(expr->args.size(), functionType->alternatives.size());
+          if (expr->args.size() != functionType->alternatives.size()) {
+            diagnostics_.error(
+                expr->span, "E2004",
+                "function value '" + callee->name + "' takes " +
+                    std::to_string(functionType->alternatives.size()) +
+                    " argument(s)");
+          }
+          for (std::size_t i = 0; i < count; ++i) {
+            if (expr->args[i] != nullptr &&
+                expr->args[i]->kind == ExprKind::Lambda &&
+                isLambdaTargetType(functionType->alternatives[i])) {
+              checkLambda(expr->args[i].get(), functionType->alternatives[i]);
+            } else {
+              Type* argType = checkExpr(expr->args[i].get());
+              requireFunctionValueAssignable(
+                  argType, functionType->alternatives[i],
+                  expr->args[i].get(), expr->args[i]->span,
+                  "function argument");
+            }
+          }
+          expr->resolvedType = functionType->returnType;
+          return functionType->returnType;
+        }
+      }
+    }
+
     const auto typeIt = typeMap_.find(callee->name);
     if (typeIt != typeMap_.end() &&
         (typeIt->second->kind == TypeKind::Class ||
@@ -7067,7 +7180,15 @@ Type* Checker::checkCall(Expr* expr) {
         for (std::size_t i = 0; i < expr->args.size(); ++i) {
           Type* paramType =
               resolveType(constructor->params[i].type.get(), false);
-          Type* argType = checkExpr(expr->args[i].get());
+          Type* argType = nullptr;
+          if (expr->args[i] != nullptr &&
+              expr->args[i]->kind == ExprKind::Lambda &&
+              isLambdaTargetType(paramType)) {
+            checkLambda(expr->args[i].get(), paramType);
+            argType = paramType;
+          } else {
+            argType = checkExpr(expr->args[i].get());
+          }
           bool coercedFixLiteral = false;
           if (paramType != nullptr && paramType->kind == TypeKind::Fix) {
             coercedFixLiteral = coerceFractionLiteral(
@@ -7080,9 +7201,10 @@ Type* Checker::checkCall(Expr* expr) {
                     constructor->params[i].hasRadix,
                 expr->args[i]->span);
           }
-          requireAssignable(coercedFixLiteral ? paramType : argType,
-                            paramType, expr->args[i]->span,
-                            "constructor argument");
+          requireFunctionValueAssignable(coercedFixLiteral ? paramType : argType,
+                                         paramType, expr->args[i].get(),
+                                         expr->args[i]->span,
+                                         "constructor argument");
         }
       }
       expr->resolvedType = constructed;
@@ -7091,8 +7213,8 @@ Type* Checker::checkCall(Expr* expr) {
 
     if (Variable* variable = lookupVariable(callee->name);
         variable != nullptr && variable->type != nullptr &&
-        variable->type->kind == TypeKind::Function) {
-      Type* functionType = variable->type;
+        functionSignatureOf(variable->type) != nullptr) {
+      Type* functionType = functionSignatureOf(variable->type);
       if (expr->args.size() != functionType->alternatives.size()) {
         diagnostics_.error(
             expr->span, "E2004",
@@ -7104,12 +7226,15 @@ Type* Checker::checkCall(Expr* expr) {
           std::min(expr->args.size(), functionType->alternatives.size());
       for (std::size_t i = 0; i < count; ++i) {
         if (expr->args[i] != nullptr &&
-            expr->args[i]->kind == ExprKind::Lambda) {
+            expr->args[i]->kind == ExprKind::Lambda &&
+            isLambdaTargetType(functionType->alternatives[i])) {
           checkLambda(expr->args[i].get(), functionType->alternatives[i]);
         } else {
           Type* argType = checkExpr(expr->args[i].get());
-          requireAssignable(argType, functionType->alternatives[i],
-                            expr->args[i]->span, "function argument");
+          requireFunctionValueAssignable(argType, functionType->alternatives[i],
+                                         expr->args[i].get(),
+                                         expr->args[i]->span,
+                                         "function argument");
         }
       }
       expr->resolvedType = functionType->returnType;
@@ -7155,10 +7280,7 @@ Type* Checker::checkCall(Expr* expr) {
       Type* argType = nullptr;
       if (expr->args[i] != nullptr &&
           expr->args[i]->kind == ExprKind::Lambda &&
-          paramType != nullptr &&
-          (paramType->kind == TypeKind::Function ||
-           paramType->kind == TypeKind::Interface ||
-           paramType->kind == TypeKind::Error)) {
+          paramType != nullptr && isLambdaTargetType(paramType)) {
         checkLambda(expr->args[i].get(), paramType);
         argType = paramType;
       } else {
@@ -7178,9 +7300,10 @@ Type* Checker::checkCall(Expr* expr) {
       }
       if (!(argType != nullptr && argType->kind == TypeKind::Null &&
             function->params[i].isOptional)) {
-        requireAssignable(coercedFixLiteral ? paramType : argType, paramType,
-                          expr->args[i]->span,
-                          "argument " + std::to_string(i + 1));
+        requireFunctionValueAssignable(coercedFixLiteral ? paramType : argType,
+                                       paramType, expr->args[i].get(),
+                                       expr->args[i]->span,
+                                       "argument " + std::to_string(i + 1));
       }
       if ((function->params[i].isUnique ||
            function->params[i].isShare) &&
@@ -7712,9 +7835,10 @@ Type* Checker::checkCall(Expr* expr) {
         lookupMethod(baseType, callee->name, expr->args.size());
     if (method == nullptr) {
       const FieldInfo* functionField = lookupField(baseType, callee->name);
-      if (functionField != nullptr && functionField->type != nullptr &&
-          functionField->type->kind == TypeKind::Function) {
-        Type* functionType = functionField->type;
+      Type* functionType =
+          functionField != nullptr ? functionSignatureOf(functionField->type)
+                                   : nullptr;
+      if (functionType != nullptr) {
         const std::size_t count =
             std::min(expr->args.size(), functionType->alternatives.size());
         if (expr->args.size() != functionType->alternatives.size()) {
@@ -7726,12 +7850,15 @@ Type* Checker::checkCall(Expr* expr) {
         }
         for (std::size_t i = 0; i < count; ++i) {
           if (expr->args[i] != nullptr &&
-              expr->args[i]->kind == ExprKind::Lambda) {
+              expr->args[i]->kind == ExprKind::Lambda &&
+              isLambdaTargetType(functionType->alternatives[i])) {
             checkLambda(expr->args[i].get(), functionType->alternatives[i]);
           } else {
             Type* argType = checkExpr(expr->args[i].get());
-            requireAssignable(argType, functionType->alternatives[i],
-                              expr->args[i]->span, "function argument");
+            requireFunctionValueAssignable(argType, functionType->alternatives[i],
+                                           expr->args[i].get(),
+                                           expr->args[i]->span,
+                                           "function argument");
           }
         }
         expr->resolvedType = functionType->returnType;
@@ -7749,9 +7876,19 @@ Type* Checker::checkCall(Expr* expr) {
       return errorType_;
     }
     for (std::size_t i = 0; i < expr->args.size(); ++i) {
-      Type* argType = checkExpr(expr->args[i].get());
-      requireAssignable(argType, method->paramTypes[i], expr->args[i]->span,
-                        "argument " + std::to_string(i + 1));
+      Type* argType = nullptr;
+      if (expr->args[i] != nullptr &&
+          expr->args[i]->kind == ExprKind::Lambda &&
+          isLambdaTargetType(method->paramTypes[i])) {
+        checkLambda(expr->args[i].get(), method->paramTypes[i]);
+        argType = method->paramTypes[i];
+      } else {
+        argType = checkExpr(expr->args[i].get());
+      }
+      requireFunctionValueAssignable(argType, method->paramTypes[i],
+                                     expr->args[i].get(),
+                                     expr->args[i]->span,
+                                     "argument " + std::to_string(i + 1));
       if (method->decl != nullptr && i < method->decl->params.size() &&
           (method->decl->params[i].isUnique ||
            method->decl->params[i].isShare) &&
@@ -7784,29 +7921,34 @@ Type* Checker::checkCall(Expr* expr) {
   }
 
   Type* calleeType = checkExpr(callee);
-  if (calleeType != nullptr && calleeType->kind == TypeKind::Function) {
+  Type* calleeSignature = functionSignatureOf(calleeType);
+  if (calleeSignature != nullptr) {
     const std::size_t count =
-        std::min(expr->args.size(), calleeType->alternatives.size());
-    if (expr->args.size() != calleeType->alternatives.size()) {
+        std::min(expr->args.size(), calleeSignature->alternatives.size());
+    if (expr->args.size() != calleeSignature->alternatives.size()) {
       diagnostics_.error(
           expr->span, "E2004",
           "function value takes " +
-              std::to_string(calleeType->alternatives.size()) +
+              std::to_string(calleeSignature->alternatives.size()) +
               " argument(s), but " + std::to_string(expr->args.size()) +
               " were given");
     }
     for (std::size_t i = 0; i < count; ++i) {
       if (expr->args[i] != nullptr &&
-          expr->args[i]->kind == ExprKind::Lambda) {
-        checkLambda(expr->args[i].get(), calleeType->alternatives[i]);
+          expr->args[i]->kind == ExprKind::Lambda &&
+          isLambdaTargetType(calleeSignature->alternatives[i])) {
+        checkLambda(expr->args[i].get(), calleeSignature->alternatives[i]);
       } else {
         Type* argType = checkExpr(expr->args[i].get());
-        requireAssignable(argType, calleeType->alternatives[i],
-                          expr->args[i]->span, "function argument");
+        requireFunctionValueAssignable(argType,
+                                       calleeSignature->alternatives[i],
+                                       expr->args[i].get(),
+                                       expr->args[i]->span,
+                                       "function argument");
       }
     }
-    expr->resolvedType = calleeType->returnType;
-    return calleeType->returnType;
+    expr->resolvedType = calleeSignature->returnType;
+    return calleeSignature->returnType;
   }
   diagnostics_.error(expr->span, "E2005", "expression is not callable");
   expr->resolvedType = errorType_;
@@ -8561,9 +8703,7 @@ void Checker::checkStmt(Stmt* stmt) {
         initType = type;
       } else if (stmt->expr != nullptr &&
                  stmt->expr->kind == ExprKind::Lambda && type != nullptr &&
-                 (type->kind == TypeKind::Function ||
-                  type->kind == TypeKind::Interface ||
-                  type->kind == TypeKind::Error)) {
+                 isLambdaTargetType(type)) {
         checkLambda(stmt->expr.get(), type);
         initType = type;
       } else {
@@ -8621,8 +8761,8 @@ void Checker::checkStmt(Stmt* stmt) {
                                "null requires an @Optional variable");
           }
         } else {
-          requireAssignable(initType, type, stmt->span,
-                            "variable initializer");
+          requireFunctionValueAssignable(initType, type, stmt->expr.get(),
+                                         stmt->span, "variable initializer");
         }
       }
       if (stmt->type == nullptr && type != nullptr) {
@@ -9098,9 +9238,7 @@ void Checker::checkStmt(Stmt* stmt) {
           }
         }
         if (stmt->expr->kind == ExprKind::Lambda &&
-            (expected->kind == TypeKind::Function ||
-             expected->kind == TypeKind::Interface ||
-             expected->kind == TypeKind::Error)) {
+            isLambdaTargetType(expected)) {
           checkLambda(stmt->expr.get(), expected);
           actual = expected;
         } else {
@@ -9177,8 +9315,9 @@ void Checker::checkStmt(Stmt* stmt) {
             checkIntegerLiteralTarget(stmt->expr.get(), expected,
                                       stmt->span);
           }
-          requireAssignable(coercedFixLiteral ? expected : actual, expected,
-                            stmt->span, "return statement");
+          requireFunctionValueAssignable(coercedFixLiteral ? expected : actual,
+                                         expected, stmt->expr.get(),
+                                         stmt->span, "return statement");
         }
       } else if (expected->kind != TypeKind::Void) {
         diagnostics_.error(stmt->span, "E2005",

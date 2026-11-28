@@ -1251,17 +1251,36 @@ bool Parser::looksLikeVarDecl() const {
   }
   if (check(TokKind::LParen)) {
     int depth = 0;
+    bool sawArrow = false;
     for (std::size_t i = 0;; ++i) {
       const TokKind kind = peek(i).kind;
       if (kind == TokKind::End) {
         return false;
+      }
+      if (kind == TokKind::Arrow) {
+        sawArrow = true;
       }
       if (kind == TokKind::LParen) {
         ++depth;
       } else if (kind == TokKind::RParen) {
         --depth;
         if (depth == 0) {
-          return peek(i + 1).kind == TokKind::Arrow;
+          if (peek(i + 1).kind == TokKind::Arrow) {
+            return true;
+          }
+          // `((A) -> R)* name` and `((A) -> R)** name`: a postfix function
+          // pointer type followed by a declarator name. The inner arrow keeps
+          // a parenthesised expression such as `((a + b)) * c` an expression.
+          if (sawArrow && peek(1).kind == TokKind::LParen) {
+            std::size_t j = i + 1;
+            while (peek(j).kind == TokKind::Star) {
+              ++j;
+            }
+            if (j != i + 1 && peek(j).kind == TokKind::Identifier) {
+              return true;
+            }
+          }
+          return false;
         }
       }
     }

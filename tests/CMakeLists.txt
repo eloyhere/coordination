@@ -1462,7 +1462,47 @@ add_test(NAME coord_e2e_method_ref_unbound
     -DCOORC=$<TARGET_FILE:coorc>
     -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/method_ref_unbound.coo
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_method_ref_unbound
+    -DEXPECTED=15|11|22|33|17|42|11
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_method_ref_unbound_receiver_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/method_ref_unbound_receiver_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_method_ref_unbound_receiver_error
     -DEXPECT_SUBSTRING=E2005
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_method_ref_static
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/method_ref_static.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_method_ref_static
+    -DEXPECTED=42|10|8|42|12|14
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_method_ref_bound
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/method_ref_bound.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_method_ref_bound
+    -DEXPECTED=15|11|17|15|16|16|18
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lambda_function_pointer
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lambda_function_pointer.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lambda_function_pointer
+    -DEXPECTED=42|42|6|10|12|42
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lambda_function_pointer_capture_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lambda_function_pointer_capture_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lambda_function_pointer_capture_error
+    -DEXPECT_SUBSTRING=E2079
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
 add_test(NAME coord_e2e_functional_interface

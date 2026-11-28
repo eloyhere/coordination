@@ -1,4 +1,6 @@
-// Unbound instance method references are not part of v0.
+// Unbound instance method references are receiver-first function values:
+// `Type::method` has type `(T, A...) -> R`, owns no state and may be stored,
+// passed, returned or converted to a function pointer.
 class Counter {
 public:
     integer value;
@@ -10,11 +12,37 @@ public:
     integer add(integer amount) {
         return value + amount;
     }
+
+    integer next() {
+        return value + 1;
+    }
+
+    static integer twice(integer value) {
+        return value * 2;
+    }
+}
+
+integer apply((Counter, integer) -> integer fn, Counter receiver, integer value) {
+    return fn(receiver, value);
+}
+
+(Counter, integer) -> integer pickAdder() {
+    return Counter::add;
 }
 
 integer main() {
-    (integer) -> integer add = Counter::add;
-    Counter counter = Counter(1);
-    print(add(2));
+    (Counter, integer) -> integer add = Counter::add;
+    (Counter) -> integer next = Counter::next;
+    Counter counter = Counter(10);
+    print(add(counter, 5));
+    print(next(counter));
+    print(apply(Counter::add, Counter(20), 2));
+    print(pickAdder()(Counter(30), 3));
+    ((Counter, integer) -> integer)* addPointer = Counter::add;
+    print(addPointer(counter, 7));
+
+    (integer) -> integer twice = Counter::twice;
+    print(twice(21));
+    print(Counter::add(counter, 1));
     return 0;
 }

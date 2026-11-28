@@ -355,6 +355,64 @@ integer main() {
   CHECK(invalid.countCode("E2079") == 3);
 }
 
+void testLambdaFunctionPointerThunk() {
+  Harness valid(R"(
+class Counter {
+public:
+  integer value;
+
+  Counter(integer start) {
+    this.value = start;
+  }
+
+  integer add(integer amount) {
+    return value + amount;
+  }
+
+  static integer twice(integer value) {
+    return value * 2;
+  }
+}
+
+integer run(((integer) -> integer)* fn, integer value) {
+  return fn(value);
+}
+
+integer main() {
+  (Counter, integer) -> integer add = Counter::add;
+  Counter counter = Counter(10);
+  ((integer) -> integer)* increment = [](integer x): integer -> x + 1;
+  ((integer) -> integer)* doubled = (integer x): integer -> x * 2;
+  integer scale = 2;
+  (integer) -> integer scaled = [scale](integer x): integer -> x * scale;
+  (integer) -> integer twice = Counter::twice;
+  return add(counter, 1) + run(increment, 1) + run(doubled, 2) + twice(1) +
+         scaled(1);
+}
+)");
+  CHECK(!valid.diagnostics.hasErrors());
+  std::ostringstream output;
+  coord::CppEmitter emitter(*valid.module, {}, output);
+  emitter.emit();
+  const std::string generated = output.str();
+  // The function-pointer type and the receiver-first unbound method thunk.
+  CHECK(generated.find("std::add_pointer_t<std::int64_t(std::int64_t)>") !=
+        std::string::npos);
+  CHECK(generated.find("__arg0.add") != std::string::npos);
+  // Capture-free lambdas use an empty capture list, never `[=] mutable`.
+  CHECK(generated.find("[=] mutable") == std::string::npos);
+
+  Harness capture(R"(
+integer main() {
+  integer offset = 1;
+  ((integer) -> integer)* fn =
+      [offset](integer x): integer -> x + offset;
+  return 0;
+}
+)");
+  CHECK(capture.countCode("E2079") == 1);
+}
+
 void testEnum() {
   Harness harness(R"(
 enumerate Color {
@@ -4187,6 +4245,7 @@ int main() {
   testCodegen();
   testInterface();
   testCallableInterfaceLambdaTarget();
+  testLambdaFunctionPointerThunk();
   testEnum();
   testDuplicateEnumValue();
   testEnumCodegen();

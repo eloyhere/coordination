@@ -1,0 +1,31 @@
+// A receiver-first unbound method reference must match the target function
+// type: the arity and the receiver type are part of the signature.
+class Counter {
+public:
+    integer value;
+
+    Counter(integer start) {
+        this.value = start;
+    }
+
+    integer add(integer amount) {
+        return value + amount;
+    }
+}
+
+class Other {
+public:
+    integer value;
+
+    Other(integer start) {
+        this.value = start;
+    }
+}
+
+integer main() {
+    // Missing receiver parameter: Counter::add is (Counter, integer) -> integer.
+    (integer) -> integer missingReceiver = Counter::add;
+    // Wrong receiver type: the first parameter must be Counter.
+    (Other, integer) -> integer wrongReceiver = Counter::add;
+    return 0;
+}

@@ -225,6 +225,26 @@ std::string CppEmitter::cppTypeName(const Type* type) const {
   if (type == nullptr) {
     return "void";
   }
+  if (type->kind == TypeKind::Pointer) {
+    if (isFunctionPointerType(type)) {
+      const Type* function = type->pointee;
+      // `std::add_pointer_t<R(A...)>` names the raw function pointer while
+      // still being usable as an ordinary declarator type before a variable,
+      // field or parameter name (`R (*)(A...)` alone would need the name
+      // inside the parentheses).
+      std::string result = "std::add_pointer_t<" +
+                           cppTypeName(function->returnType) + "(";
+      for (std::size_t i = 0; i < function->alternatives.size(); ++i) {
+        if (i != 0) {
+          result += ", ";
+        }
+        result += cppTypeName(function->alternatives[i]);
+      }
+      result += ")>";
+      return result;
+    }
+    return cppTypeName(type->pointee) + "*";
+  }
   if (type->kind == TypeKind::Function) {
     std::string result =
         "std::function<" + cppTypeName(type->returnType) + "(";
@@ -405,6 +425,9 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
       return sanitize(type->name);
     }
     case TypeExprKind::Pointer:
+      if (type->resolved != nullptr && isFunctionPointerType(type->resolved)) {
+        return cppTypeName(type->resolved);
+      }
       return typeToString(type->inner.get()) + "*";
     case TypeExprKind::Ref:
       return (type->constRef ? "const " : "") +
@@ -6930,6 +6953,32 @@ void CppEmitter::emitExpr(const Expr* expr) {
         out_ << sanitize(expr->lhs->name) << "::" << sanitize(expr->name);
         return;
       }
+      if (expr->unboundRef) {
+        const Type* function = expr->resolvedType;
+        if (function == nullptr || function->alternatives.empty()) {
+          out_ << "nullptr";
+          return;
+        }
+        // Receiver-first thunk: `Type::method` becomes a capture-free function
+        // value `(T, A...) -> R`, so it also decays to a raw function pointer.
+        out_ << "[](";
+        for (std::size_t i = 0; i < function->alternatives.size(); ++i) {
+          if (i != 0) {
+            out_ << ", ";
+          }
+          out_ << cppTypeName(function->alternatives[i]) << " __arg" << i;
+        }
+        out_ << ") -> " << cppTypeName(function->returnType)
+             << " { return __arg0." << sanitize(expr->name) << '(';
+        for (std::size_t i = 1; i < function->alternatives.size(); ++i) {
+          if (i != 1) {
+            out_ << ", ";
+          }
+          out_ << "__arg" << i;
+        }
+        out_ << "); }";
+        return;
+      }
       const std::string receiverName = expr->lhs->name;
       const std::string receiver = sanitize(receiverName);
       const bool smart = smartLocals_.count(receiverName) != 0;
@@ -6970,11 +7019,17 @@ void CppEmitter::emitExpr(const Expr* expr) {
       return;
     }
     case ExprKind::Lambda: {
+      const bool captureFree =
+          expr->lambda != nullptr && expr->lambda->captureFree;
       const bool implicitCaptures =
-          expr->lambda != nullptr && expr->lambda->captureList.empty();
-      const std::string captures = !implicitCaptures
-                                       ? expr->lambda->captureList
-                                       : "[=]";
+          !captureFree && expr->lambda != nullptr &&
+          expr->lambda->captureList.empty();
+      // A lambda with no effective captures lowers to a capture-free thunk, so
+      // it can decay to a raw function pointer. `[=]` would block that even
+      // when no name is captured, hence the explicit empty list.
+      const std::string captures =
+          captureFree ? "[]"
+                      : (!implicitCaptures ? expr->lambda->captureList : "[=]");
       out_ << captures << '(';
       if (expr->lambda != nullptr) {
         for (std::size_t i = 0; i < expr->lambda->params.size(); ++i) {

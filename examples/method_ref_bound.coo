@@ -1,0 +1,43 @@
+// Bound instance method references capture the receiver by reference. The
+// receiver is borrowed for the closure's lifetime and must not escape; calls
+// through the bound value observe later mutations of the same receiver.
+class Counter {
+public:
+    integer value;
+
+    Counter(integer start) {
+        this.value = start;
+    }
+
+    integer add(integer amount) {
+        return value + amount;
+    }
+
+    integer bump(integer amount) {
+        value = value + amount;
+        return value;
+    }
+
+    integer next() {
+        return value + 1;
+    }
+}
+
+integer apply((integer) -> integer fn, integer value) {
+    return fn(value);
+}
+
+integer main() {
+    Counter counter = Counter(10);
+    (integer) -> integer add = counter::add;
+    (integer) -> integer bump = counter::bump;
+    () -> integer next = counter::next;
+    print(add(5));
+    print(next());
+    print(counter::add(7));
+    print(counter::bump(5));
+    print(next());
+    print(add(1));
+    print(apply(counter::add, 3));
+    return 0;
+}

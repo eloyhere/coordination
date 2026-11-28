@@ -1,0 +1,7 @@
+// A capturing lambda cannot convert to a function pointer: the pointer has no
+// place to store the captured state. Target a function type instead.
+integer main() {
+    integer offset = 2;
+    ((integer) -> integer)* add = [offset](integer x): integer -> x + offset;
+    return 0;
+}

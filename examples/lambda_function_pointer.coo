@@ -1,0 +1,55 @@
+// A lambda whose capture list is empty owns no state and lowers to a
+// capture-free function-pointer thunk. The same value also flows through
+// function-type fields, parameters and returns.
+integer run(((integer) -> integer)* fn, integer value) {
+    return fn(value);
+}
+
+integer applyFunctionValue((integer) -> integer fn, integer value) {
+    return fn(value);
+}
+
+class IntUnary {
+public:
+    ((integer) -> integer)* fn;
+
+    IntUnary(((integer) -> integer)* callback) {
+        this.fn = callback;
+    }
+
+    integer call(integer value) {
+        return fn(value);
+    }
+}
+
+((integer) -> integer)* makeIncrement() {
+    return [](integer x): integer -> x + 1;
+}
+
+integer main() {
+    // Explicit empty capture list.
+    ((integer) -> integer)* increment = [](integer x): integer -> x + 1;
+    print(increment(41));
+
+    // An omitted capture list with no outer references is capture-free too.
+    ((integer) -> integer)* doubled = (integer x): integer -> x * 2;
+    print(run(doubled, 21));
+
+    // Function-pointer field and constructor parameter.
+    IntUnary unary = IntUnary(increment);
+    print(unary.call(5));
+
+    // Function-pointer return value.
+    print(run(makeIncrement(), 9));
+
+    // A capture-free lambda may also target a function type.
+    (integer) -> integer widened = [](integer x): integer -> x * 3;
+    print(applyFunctionValue(widened, 4));
+
+    // With captures the target must be a function type (a closure), never a
+    // function pointer.
+    integer scale = 2;
+    (integer) -> integer scaled = [scale](integer x): integer -> x * scale;
+    print(scaled(21));
+    return 0;
+}

@@ -138,6 +138,35 @@ struct Type {
   [[nodiscard]] bool isComplex() const { return kind == TypeKind::Complex; }
 };
 
+/// A pointer to a function type is the explicit function-pointer type
+/// `((A) -> R)*`; it is represented by a raw C++ function pointer and can only
+/// hold a capture-free function value.
+[[nodiscard]] inline bool isFunctionPointerType(const Type* type) {
+  return type != nullptr && type->kind == TypeKind::Pointer &&
+         type->pointee != nullptr && type->pointee->kind == TypeKind::Function;
+}
+
+/// The callable signature carried by a function type or a function-pointer
+/// type; null for every other type.
+[[nodiscard]] inline Type* functionSignatureOf(Type* type) {
+  if (type == nullptr) {
+    return nullptr;
+  }
+  if (type->kind == TypeKind::Function) {
+    return type;
+  }
+  return isFunctionPointerType(type) ? type->pointee : nullptr;
+}
+
+/// True when a lambda may target `type` (a function value, a function pointer
+/// or a structurally callable interface checked separately).
+[[nodiscard]] inline bool isLambdaTargetType(const Type* type) {
+  return type != nullptr &&
+         (type->kind == TypeKind::Function ||
+          type->kind == TypeKind::Interface || type->kind == TypeKind::Error ||
+          isFunctionPointerType(type));
+}
+
 /// Properties of an enclosing variable at the point a lambda references it.
 struct LambdaCaptureRef {
   int scopeDepth = 0;
@@ -425,6 +454,15 @@ private:
   [[nodiscard]] bool canAccess(Access access, Type* owner) const;
   void requireAssignable(Type* from, Type* to, Span span,
                          const std::string& context);
+  /// Like requireAssignable, but also accepts a capture-free function value
+  /// (a `[]`, omitted or default-capture lambda with no effective captures, a
+  /// static method reference or an unbound instance method reference) when the
+  /// target is a function-pointer type. A capturing value reports E2079.
+  void requireFunctionValueAssignable(Type* from, Type* to, const Expr* value,
+                                      Span span, const std::string& context);
+  /// True when `value` is a function-value literal that holds no state and may
+  /// therefore decay to a raw function pointer.
+  [[nodiscard]] bool isCaptureFreeFunctionValue(const Expr* value) const;
 
   [[nodiscard]] bool isUserClass(Type* type) const {
     return type != nullptr && type->kind == TypeKind::Class &&

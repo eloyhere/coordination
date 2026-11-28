@@ -1,0 +1,39 @@
+// Static method references produce function values that own no state, so they
+// can be stored, passed, returned and converted to function pointers.
+class Math {
+public:
+    static integer twice(integer value) {
+        return value * 2;
+    }
+
+    static integer add(integer first, integer second) {
+        return first + second;
+    }
+}
+
+integer apply((integer) -> integer fn, integer value) {
+    return fn(value);
+}
+
+(integer) -> integer pick() {
+    return Math::twice;
+}
+
+((integer) -> integer)* pickPointer() {
+    return Math::twice;
+}
+
+integer main() {
+    (integer) -> integer twice = Math::twice;
+    print(twice(21));
+    print(apply(Math::twice, 5));
+    print(pick()(4));
+
+    (integer, integer) -> integer add = Math::add;
+    print(add(20, 22));
+
+    ((integer) -> integer)* pointer = Math::twice;
+    print(pointer(6));
+    print(pickPointer()(7));
+    return 0;
+}

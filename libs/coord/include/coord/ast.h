@@ -123,10 +123,12 @@ struct Expr : Node {
   bool optionalCall = false;
   std::shared_ptr<LambdaInfo> lambda;
   std::shared_ptr<IfExprInfo> ifExpr;
-  /// Method reference flags filled by Sema: `Type::staticMethod` vs
+  /// Method reference flags filled by Sema: `Type::staticMethod`,
+  /// `Type::instanceMethod` (receiver-first function value) and
   /// `object::method`.
   bool staticRef = false;
   bool boundRef = false;
+  bool unboundRef = false;
 };
 
 /// Value branches of an `if` expression: `if (c) a else b`.
@@ -376,6 +378,10 @@ struct LambdaInfo {
   int borrowDepth = 0;
   /// Set when the lambda body uses `this` (explicitly or implicitly).
   bool usesThis = false;
+  /// True when the lambda captures nothing at all (no named/default captures,
+  /// no `this`, and no referenced outer locals). Only such a lambda can decay
+  /// to a function pointer.
+  bool captureFree = false;
 };
 
 struct EnumVariant {
