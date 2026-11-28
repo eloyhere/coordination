@@ -1217,7 +1217,7 @@ examples/          .coo 示例
 lib/standard/      标准库源
 ```
 
-CMake 目标：`coorc_core`（全部编译器阶段的静态库）、`coorc`（CLI）、`coord_tests`（单元测试）。仓库根目录的 `coordination.cpp/.h` 是 Visual Studio 模板遗留，不属于工具链（`COORD_BUILD_LEGACY_DEMO` 默认关闭）。
+CMake 目标：`coorc_core`（全部编译器阶段的静态库）、`coorc`（CLI）、`coord_tests`（单元测试）。旧的 Visual Studio 模板 demo 已删除。
 
 ### 6.3 编译器模块划分
 

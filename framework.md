@@ -1216,7 +1216,7 @@ examples/          .coo examples
 lib/standard/      standard library sources
 ```
 
-CMake targets: `coorc_core` (static library for all compiler stages), `coorc` (CLI), `coord_tests` (unit tests). The root `coordination.cpp/.h` is a leftover Visual Studio template, not part of the toolchain (`COORD_BUILD_LEGACY_DEMO` is off by default).
+CMake targets: `coorc_core` (static library for all compiler stages), `coorc` (CLI), `coord_tests` (unit tests). The old Visual Studio template demo has been removed.
 
 ### 6.3 Compiler Modules
 
