@@ -878,7 +878,7 @@ class Service { ... }
 - `@Proxy(handler)` uses `ProxyPolicy.Skip` by default; `@Proxy(handler, Error|Skip|Abort|Default(expr))` selects the policy for absent construction/destructuring paths. The same four policies are documented in §4.5.2.
 - `ProxyHandler` is the marker base and extends `Processor`; `MethodProxyHandler`, `DestructureProxyHandler`, `ConstructureProxyHandler`, `ClassProxyHandler`, `ObjectProxyHandler` and `FunctionProxyHandler` extend it. `interface X extends ProxyHandler` is supported, and implementing any subinterface satisfies the `@Proxy` handler requirement. An annotation may implement `ProxyHandler` and `AnnotationProcessor` at the same time.
 - `@Construct` and `@Destructure` are **handler hooks**: they run before the default construction/destructuring behavior, which still happens. Hooks may validate, record, or modify values where the signature permits.
-- Current progress: `@Proxy(Handler[, Policy])` validation, class-handler static `@Call/@Get/@Set`, annotation/runtime retention modes, `@Construct` before `@Constructure` construction, per-binding `@Destructure`, and the policy default `Skip` are implemented at a basic level. `@Has/@Delete/@Keys/@Describe` remain declared but not expanded; runtime-handler construct hooks and some implicit optional→non-optional boundaries are 🚧.
+- Current progress: `@Proxy(Handler[, Policy])` validation, class-handler static `@Call/@Get/@Set`, annotation/runtime retention modes, `@Construct` before `@Constructure` construction, per-binding `@Destructure`, the policy default `Skip`, and member-query traps are implemented. Member queries use compile-time string literals only: `box.has("value")` → `@Has`, `box.keys()` → `@Keys`, `box.describe("value")` → `@Describe`, `box.deleteProperty("value")` → `@Delete`; they fall back to static members when the trap is absent (`@Delete` without a trap is a compile error because it has notification-only semantics). Trap signatures are `boolean`/`Array<string>`/`Field`/`void` with an optional `string` parameter as appropriate; runtime lookup strings are rejected (`E2063`). Runtime-handler construct hooks and some implicit optional→non-optional boundaries remain 🚧.
 
 #### 4.8.1 `@Destructure` and Destructuring
 
@@ -1280,13 +1280,13 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **243 tests** (1 unit test plus 242 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **252 tests** (1 unit test plus 251 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 243 | 243 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 243 | 243 | full suite, `ctest -j 8` |
-| macOS | 243 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 252 | 252 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 252 | 252 | full suite, `ctest -j 8` |
+| macOS | 252 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
@@ -2180,7 +2180,7 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | Block retention (`@Retention(Compile/Runtime)` blocks) | ✅ | `examples/retention_block.coo` and `coord_e2e_retention_block`; `Invocation`/`enum` on a block reports `E2044` |
 | `@Optional` parameters/fields/returns (basic `Skip`/`Default`) | ✅ | `coord_e2e_optional_params`, `_fields`, `_return`; `Error`/`Abort` share the same proxy path but are not separately position-tested |
 | Full `@Optional` policy matrix at every position; `@Proxy` `Default(expr)` construction/destructuring; runtime pre-construction hook; `Skip` defaults for arbitrary non-default-constructible classes | 🚧 | Remaining policy/fallback edges |
-| `@Has/@Delete/@Keys/@Describe` traps | ⏳ | Declared, not expanded |
+| `@Has/@Delete/@Keys/@Describe` traps | ✅/🚧 | Member-query lowering for class-level `@Proxy`; compile-time string literals only. `@Has`/`@Keys`/`@Describe` fall back to static members; `@Delete` is notification-only and needs a trap. Method-level proxies/interface static-type paths remain 🚧. |
 | ASan/UBSan + parser/compiler fuzz | ✅ | `COORD_SANITIZE`, `COORD_FUZZ`, `linux-sanitize`; parser + compiler harnesses; diagnostic cap 256 |
 | Cross-compilation `--target`/`--sysroot` | 🚧 | Native projects are target/toolchain driven (`[build].target` + `[toolchain.<target>]`), a foreign target emits main + bridge compile-only (`coord_e2e_native_cross`); linking a foreign target needs an installed cross toolchain, and MSVC cannot cross-compile |
 | workspace / features / signatures / git dependencies | ⏳ | Workspace `members` parsed only |
@@ -2199,9 +2199,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 243-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 252-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **243 tests** and passes **243/243** on both; macOS registers the same 243 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **252 tests** and passes **252/252** on both; macOS registers the same 252 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 
