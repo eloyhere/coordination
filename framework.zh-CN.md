@@ -555,6 +555,7 @@ public:
 - 边界（v0）：手动加锁；没有 `Lock` guard/RAII、没有 scoped lock 辅助，也**没有静态数据竞争分析**。忘记 `unlock()` 会阻塞其它线程；同一线程对同一 mutex 重复加锁是未定义行为。`Mutex` 支持局部变量与类字段；参数/返回位置 ⏳。
 - `SharedMutex`：内建不可拷贝类型，降为 `std::shared_mutex`（拷贝/赋值报 `E2091`）。用于 `@Lock(Shared, ...)` 读锁与 `@Lock(Exclusive, ...)` 写锁；`Mutex` 只支持 `Exclusive`。v0 没有手动 lock/unlock API，也不支持 timeout、try-lock 或升级。
 - `ReentrantMutex`：内建不可拷贝类型，降为 `std::recursive_mutex`（拷贝/赋值报 `E2091`）。`@Lock(Reentrant, reentrantMutex, ...)` 降为 `std::lock_guard<std::recursive_mutex>`，同一线程允许重入嵌套；涉及 `Exclusive`/`Shared` 的嵌套仍拒绝。v0 没有手动 lock/unlock API、timeout 或 try-lock。
+- `TimedMutex`：内建不可拷贝类型，降为 `std::timed_mutex`（拷贝/赋值报 `E2091`）。方法：`lock()`、`unlock()`、`tryLock()`、`tryLockFor(integer milliseconds) -> boolean`（0 立即尝试；负数字面量报 `E2005`，运行时负数 abort）。`@Lock(Exclusive, timedMutex, ...)` 降为 `std::lock_guard<std::timed_mutex>`；`Shared`/`Reentrant` 拒绝 TimedMutex。没有超时版 `@Lock` 模式。
 - 线程可按值捕获 `@Share` 值；mutex 保护被加锁方法访问的字段，只承诺这一手动纪律。
 
 #### 4.3.6 ScopedLock、Atomic 与 `@Lock`
@@ -563,7 +564,7 @@ public:
 
 - **`ScopedLock`**：内建 RAII 类型，降为 `std::lock_guard<std::mutex>`，由具名 `Mutex` 左值构造：`ScopedLock guard = ScopedLock(mutex);`。进入声明时加锁，离开作用域（含 `return`/`break`/`continue`）自动解锁。不可拷贝/赋值（`E2092`），必须就地初始化，且仅支持局部变量（字段/参数/返回位置拒绝）。
 - **`Atomic`**：内建 `std::atomic<std::int64_t>`，由 `integer` 初值构造：`Atomic count = Atomic(0);`。支持 `load()` 返回 `integer`、`store(integer)`、`fetchAdd(integer)`/`fetchSub(integer)`（返回操作前的值）、`exchange(integer)`（返回旧值）与 `compareExchange(expected, desired)` 返回 `boolean`（值等于 `expected` 并被替换为 `desired` 时为 true；`expected` 按值传入且不会被更新）。所有操作固定 **seq_cst**，没有内存序参数。`Atomic` 不可拷贝（`E2092`），可作局部变量或类字段；参数/返回位置 ⏳。没有泛型 `Atomic<T>`、没有浮点/指针原子、没有 `condition_variable`。
-- **`@Lock(Exclusive, mutex, [captures])` / `@Lock(Shared, sharedMutex, [captures])` / `@Lock(Reentrant, reentrantMutex, [captures])`**：带捕获能力列表的块注解。第一个参数是字面量模式 `Exclusive`、`Shared` 或 `Reentrant`；`Exclusive` 接受 `Mutex`/`SharedMutex` 左值，`Shared` 要求 `SharedMutex`，`Reentrant` 要求 `ReentrantMutex`。可选第三个是捕获列表。捕获是**能力声明**而非引用：
+- **`@Lock(Exclusive, mutex, [captures])` / `@Lock(Shared, sharedMutex, [captures])` / `@Lock(Reentrant, reentrantMutex, [captures])`**：带捕获能力列表的块注解。第一个参数是字面量模式 `Exclusive`、`Shared` 或 `Reentrant`；`Exclusive` 接受 `Mutex`/`SharedMutex`/`TimedMutex` 左值，`Shared` 要求 `SharedMutex`，`Reentrant` 要求 `ReentrantMutex`。可选第三个是捕获列表。捕获是**能力声明**而非引用：
   - `Shared` 是读锁：允许 `[const&x]`，拒绝 `[&x]` 和任何捕获写；`[x]` 是只读块内副本。`Exclusive`/`Reentrant` 使用可变借用/值复制规则。
   - `[x]` 复制值，primitive/string/enumerate 直接复制；class 值要求 `@Copy(Deep)`（否则 `E2094`）；container/pointer 被拒绝，因为浅拷贝会共享 `@Share`/指针状态。对 `[x]` 的写入只改块内副本。
   - `[&x]` 可变借用：允许字段/下标写入与修改方法调用（仅 Exclusive/Reentrant）。
@@ -1291,13 +1292,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **331 项**（1 个单元测试 + 330 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **339 项**（1 个单元测试 + 338 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 331 | 331 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 331 | 331 | 全量，`ctest -j 8` |
-| macOS | 预期 331 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 339 | 339 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 339 | 339 | 全量，`ctest -j 8` |
+| macOS | 预期 339 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -2186,9 +2187,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 331 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 339 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **331 项**，且均 **331/331 通过**；macOS 注册同一套 331 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **339 项**，且均 **339/339 通过**；macOS 注册同一套 339 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 
