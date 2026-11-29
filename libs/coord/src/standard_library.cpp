@@ -63,4 +63,8 @@ std::string standardRandomSource(std::string* error) {
   return readStandardFile("random.coo", error);
 }
 
+std::string standardTimeSource(std::string* error) {
+  return readStandardFile("time.coo", error);
+}
+
 }  // namespace coord

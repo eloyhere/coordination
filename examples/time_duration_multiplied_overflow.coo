@@ -1,0 +1,6 @@
+// Duration multiplication is checked: doubling the maximum nanos overflows.
+integer main() {
+    Duration maximum = Duration(9223372036854775807);
+    print(maximum.multiplied(2).toNanos());
+    return 0;
+}

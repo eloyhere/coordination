@@ -2548,3 +2548,66 @@ add_test(NAME coord_e2e_random_user_name
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_random_user_name
     -DEXPECTED=7
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+# --- Standard library: time --------------------------------------------------
+# time.coo is part of the bootstrap, so these sources use Duration without an
+# import. The positive case covers construction, unit conversion, arithmetic,
+# comparison and the signed 64-bit boundaries; the negative cases pin checked
+# overflow and division by zero, and a user declaration skips the whole module.
+add_test(NAME coord_e2e_time_duration
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration
+    -DEXPECTED="0|true|false|1000000000|1000|1|7000000|7000|60|30|30000|-1500000000|-1500|-1|true|false|1500000000|1500|2500|1500|0|0|0|0|-1|1|0|-1|0|0|9223372036854775807|9223372036854|9223372036|9223372036854775807|-9223372036854775808|-9223372036854|-9223372036|true|-9223372036854775808|9223372036000000000|9223372036854000000|9223372036854775000"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_time_duration_seconds_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_seconds_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_seconds_overflow
+    -DEXPECT_STDERR=integer overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_time_duration_plus_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_plus_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_plus_overflow
+    -DEXPECT_STDERR=integer overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_time_duration_multiplied_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_multiplied_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_multiplied_overflow
+    -DEXPECT_STDERR=integer overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_time_duration_absolute_overflow
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_absolute_overflow.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_absolute_overflow
+    -DEXPECT_STDERR=integer overflow
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_time_duration_divide_zero
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_divide_zero.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_divide_zero
+    -DEXPECT_STDERR=integer division by zero
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+# A user declaration of a standard time name wins: the driver skips the whole
+# optional module instead of redeclaring or shadowing it.
+add_test(NAME coord_e2e_time_duration_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/time_duration_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_user_name
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)

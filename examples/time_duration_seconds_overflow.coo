@@ -1,0 +1,6 @@
+// Duration::seconds uses checked multiplication: 9223372037 seconds no longer
+// fits the signed 64-bit nanosecond raw.
+integer main() {
+    print(Duration::seconds(9223372037).toNanos());
+    return 0;
+}

@@ -1,0 +1,102 @@
+// Standard duration arithmetic.
+//
+// A `Duration` stores a signed 64-bit nanosecond count
+// (`@Length(64) integer nanos`), so negative durations are ordinary values and
+// the representable span is about -292..292 years. Every operation uses the
+// language's checked 64-bit integer arithmetic: addition, subtraction,
+// multiplication, negation and the `seconds`/`millis`/`micros` factories abort
+// at runtime with "integer overflow" on wraparound, and `divided` aborts with
+// "integer division by zero" on a zero divisor. Nothing is seeded, imported or
+// delegated to native code.
+//
+// `toMillis` and `toSeconds` truncate toward zero, like integer division:
+// 1999ns.toMillis() is 1 and -1999ns.toMillis() is -1 (milliseconds).
+//
+// Comparison is `compareTo(other)`, returning -1, 0 or 1. Coo does not define
+// operator overloading for ordinary classes, so this module does not pretend
+// that `<`, `==` and friends work on `Duration`.
+//
+// `Instant` and `Clock` are deliberately absent: reading the system clock needs
+// a native/FFI surface, and this slice must not return a fake wall clock.
+//
+// Interface:
+//   Duration(nanos)
+//   Duration::seconds(value) / Duration::millis(value) / Duration::micros(value)
+//   (static methods are called with `::`, the language's static-call spelling)
+//   toNanos() / toMillis() / toSeconds()
+//   plus(other) / minus(other) / multiplied(factor) / divided(divisor)
+//   absolute() / isNegative() / isZero() / compareTo(other)
+class Duration {
+public:
+    @Length(64) integer nanos;
+
+    Duration(integer nanos) {
+        this.nanos = nanos;
+    }
+
+    static Duration seconds(integer value) {
+        return Duration(value * 1000000000);
+    }
+
+    static Duration millis(integer value) {
+        return Duration(value * 1000000);
+    }
+
+    static Duration micros(integer value) {
+        return Duration(value * 1000);
+    }
+
+    integer toNanos() {
+        return this.nanos;
+    }
+
+    integer toMillis() {
+        return this.nanos / 1000000;
+    }
+
+    integer toSeconds() {
+        return this.nanos / 1000000000;
+    }
+
+    Duration plus(Duration other) {
+        return Duration(this.nanos + other.nanos);
+    }
+
+    Duration minus(Duration other) {
+        return Duration(this.nanos - other.nanos);
+    }
+
+    Duration multiplied(integer factor) {
+        return Duration(this.nanos * factor);
+    }
+
+    Duration divided(integer divisor) {
+        return Duration(this.nanos / divisor);
+    }
+
+    Duration absolute() {
+        if (this.nanos < 0) {
+            // Checked negation: the minimum nanos value has no positive form.
+            return Duration(-this.nanos);
+        }
+        return Duration(this.nanos);
+    }
+
+    boolean isNegative() {
+        return this.nanos < 0;
+    }
+
+    boolean isZero() {
+        return this.nanos == 0;
+    }
+
+    integer compareTo(Duration other) {
+        if (this.nanos < other.nanos) {
+            return -1;
+        }
+        if (this.nanos > other.nanos) {
+            return 1;
+        }
+        return 0;
+    }
+}

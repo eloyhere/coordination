@@ -1,0 +1,7 @@
+// The minimum 64-bit nanos value has no positive form, so absolute() checks the
+// negation instead of wrapping.
+integer main() {
+    Duration minimum = Duration(-9223372036854775807 - 1);
+    print(minimum.absolute().toNanos());
+    return 0;
+}

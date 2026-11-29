@@ -27,4 +27,10 @@ namespace coord {
 /// already declares one of those names.
 [[nodiscard]] std::string standardRandomSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard duration library
+/// (`lib/standard/time.coo`): `Duration`, a signed 64-bit nanosecond count with
+/// checked conversions and arithmetic. Declarations are skipped by the driver
+/// when the user module already declares `Duration`.
+[[nodiscard]] std::string standardTimeSource(std::string* error = nullptr);
+
 }  // namespace coord

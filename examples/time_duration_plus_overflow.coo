@@ -1,0 +1,6 @@
+// Duration addition is checked: the maximum nanosecond value plus one overflows.
+integer main() {
+    Duration maximum = Duration(9223372036854775807);
+    print(maximum.plus(Duration(1)).toNanos());
+    return 0;
+}

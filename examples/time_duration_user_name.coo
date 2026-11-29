@@ -1,0 +1,20 @@
+// A user top-level name wins over the optional standard module: the driver
+// skips time.coo entirely instead of redeclaring or shadowing `Duration`.
+class Duration {
+public:
+    integer value;
+
+    Duration(integer value) {
+        this.value = value;
+    }
+
+    integer toNanos() {
+        return this.value;
+    }
+}
+
+integer main() {
+    Duration local = Duration(7);
+    print(local.toNanos());
+    return 0;
+}

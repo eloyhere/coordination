@@ -1,0 +1,74 @@
+// Duration construction, unit conversion, checked arithmetic, comparison and
+// the signed 64-bit nanosecond boundaries. `Instant` and `Clock` are
+// deliberately not part of this module because they need a native clock.
+integer main() {
+    Duration zero = Duration(0);
+    print(zero.toNanos());
+    print(zero.isZero());
+    print(zero.isNegative());
+
+    Duration oneSecond = Duration::seconds(1);
+    print(oneSecond.toNanos());
+    print(oneSecond.toMillis());
+    print(oneSecond.toSeconds());
+
+    print(Duration::millis(7).toNanos());
+    print(Duration::micros(7).toNanos());
+
+    Duration oneMinute = oneSecond.multiplied(60);
+    print(oneMinute.toSeconds());
+    Duration halfMinute = oneMinute.divided(2);
+    print(halfMinute.toSeconds());
+    print(halfMinute.toMillis());
+
+    Duration negative = Duration::millis(-1500);
+    print(negative.toNanos());
+    print(negative.toMillis());
+    print(negative.toSeconds());
+    print(negative.isNegative());
+    print(negative.isZero());
+    print(negative.absolute().toNanos());
+    print(negative.absolute().toMillis());
+
+    Duration sum = Duration::seconds(2).plus(Duration::millis(500));
+    print(sum.toMillis());
+    Duration difference = Duration::seconds(2).minus(Duration::millis(500));
+    print(difference.toMillis());
+
+    // Integer division truncates toward zero.
+    print(Duration(1999).toMillis());
+    print(Duration(-1999).toMillis());
+    print(Duration(1999).toSeconds());
+    print(Duration(-1999).toSeconds());
+
+    // compareTo returns -1, 0 or 1; no user-defined operator overload is
+    // implied because the language has none for ordinary classes.
+    print(zero.compareTo(oneSecond));
+    print(oneSecond.compareTo(zero));
+    print(oneSecond.compareTo(Duration::seconds(1)));
+    print(negative.compareTo(zero));
+
+    // Zero factors stay in range.
+    print(Duration::seconds(5).multiplied(0).toNanos());
+    print(zero.divided(3).toNanos());
+
+    // Exactly representable 64-bit boundaries (max and min nanos).
+    Duration maximum = Duration(9223372036854775807);
+    print(maximum.toNanos());
+    print(maximum.toMillis());
+    print(maximum.toSeconds());
+    print(maximum.multiplied(1).toNanos());
+
+    Duration minimum = Duration(-9223372036854775807 - 1);
+    print(minimum.toNanos());
+    print(minimum.toMillis());
+    print(minimum.toSeconds());
+    print(minimum.isNegative());
+    print(minimum.multiplied(1).toNanos());
+
+    // The largest whole seconds/millis/micros whose conversion still fits.
+    print(Duration::seconds(9223372036).toNanos());
+    print(Duration::millis(9223372036854).toNanos());
+    print(Duration::micros(9223372036854775).toNanos());
+    return 0;
+}

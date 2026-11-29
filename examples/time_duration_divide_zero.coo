@@ -1,0 +1,5 @@
+// Duration division rejects a zero divisor through the checked integer divide.
+integer main() {
+    print(Duration(1).divided(0).toNanos());
+    return 0;
+}
