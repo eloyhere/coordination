@@ -1,0 +1,21 @@
+// A user declaration of a standard file name wins: the bootstrap skips the
+// whole file module instead of redeclaring or shadowing user code. If the
+// standard `File` were loaded too, this class would be a duplicate declaration.
+class File {
+public:
+    string label;
+
+    File(string label) {
+        this.label = label;
+    }
+
+    string readAll() {
+        return "user:" + this.label;
+    }
+}
+
+integer main() {
+    File handle = File("local");
+    print(handle.readAll());
+    return 0;
+}

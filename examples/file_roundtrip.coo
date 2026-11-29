@@ -1,0 +1,26 @@
+// Standard `File` wrapper: write/read/exists/remove round-trip.
+//
+// The module is bootstrap-loaded, so no import is needed. The program runs in
+// its own CTest work directory and uses a relative path, so Windows and POSIX
+// hosts exercise the same source. It also covers an empty write: the builtin
+// writes an empty file and `readAll` returns an empty string, not an error.
+integer main() {
+    File handle = File("coord_file_roundtrip.txt");
+
+    // A previous run (or a crashed earlier test) must not affect the output.
+    if (handle.exists()) {
+        handle.remove();
+    }
+
+    print(handle.exists());
+    print(handle.writeAll("hello world"));
+    print(handle.exists());
+    print(handle.readAll());
+    print(handle.writeAll(""));
+    print(handle.readAll() == "");
+    print(handle.writeAll("second line"));
+    print(handle.readAll() == "second line");
+    print(handle.remove());
+    print(handle.exists());
+    return 0;
+}

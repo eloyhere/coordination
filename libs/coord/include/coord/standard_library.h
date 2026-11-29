@@ -54,4 +54,11 @@ namespace coord {
 /// those top-level names.
 [[nodiscard]] std::string standardCollectionSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard file wrapper library
+/// (`lib/standard/file.coo`): `File`, a thin wrapper over the compiler-prelude
+/// `readFile`/`writeFile`/`fileExists`/`deleteFile` builtins. The whole module
+/// is skipped by the driver when the user module already declares a top-level
+/// `File`.
+[[nodiscard]] std::string standardFileSource(std::string* error = nullptr);
+
 }  // namespace coord

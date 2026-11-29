@@ -2872,3 +2872,34 @@ add_test(NAME coord_e2e_collection_user_name
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_user_name
     -DEXPECTED=true
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+# --- Standard library: file --------------------------------------------------
+# file.coo is part of the bootstrap, so these sources use the `File` wrapper
+# without an import. The round-trip case covers write/read/exists/remove,
+# including an empty write; the missing-file case pins the documented failure
+# behavior (readAll consumes the builtin Result with `expect`, so it prints a
+# diagnostic and aborts instead of returning an empty string); a user top-level
+# `File` skips the whole optional module.
+add_test(NAME coord_e2e_file_roundtrip
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/file_roundtrip.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_file_roundtrip
+    -DEXPECTED="false|true|true|hello world|true|true|true|true|true|false"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_file_read_missing
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/file_read_missing.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_file_read_missing
+    -DEXPECT_STDERR=File::readAll
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_file_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/file_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_file_user_name
+    -DEXPECTED=user:local
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)

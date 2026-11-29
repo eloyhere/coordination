@@ -1,0 +1,15 @@
+// Standard `File` wrapper: reading a missing file has a fixed failure
+// behavior. `readAll` consumes the builtin `readFile` Result with `expect`,
+// which prints its diagnostic to stderr and aborts; it never returns an empty
+// string for an unreadable path.
+integer main() {
+    File handle = File("coord_file_does_not_exist.txt");
+    if (handle.exists()) {
+        handle.remove();
+    }
+
+    print("before");
+    string text = handle.readAll();
+    print(text);
+    return 0;
+}

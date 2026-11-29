@@ -79,4 +79,8 @@ std::string standardCollectionSource(std::string* error) {
   return readStandardFile("collection.coo", error);
 }
 
+std::string standardFileSource(std::string* error) {
+  return readStandardFile("file.coo", error);
+}
+
 }  // namespace coord

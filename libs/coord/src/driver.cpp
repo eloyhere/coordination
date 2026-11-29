@@ -826,9 +826,9 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   // (callable interfaces with abstract operator()), utility.coo (the stable
   // utility entry point), mathematics.coo (vectors plus Sqrt/Pow), random.coo
   // (deterministic pseudo-random engines), time.coo (checked Duration
-  // arithmetic), string.coo (StringBuilder) and collection.coo (generic
-  // any/all/count/filter/map over Array<T>). Only the meta-annotations are
-  // special in C++.
+  // arithmetic), string.coo (StringBuilder), collection.coo (generic
+  // any/all/count/filter/map over Array<T>) and file.coo (the `File` wrapper
+  // over the file builtins). Only the meta-annotations are special in C++.
   //
   // A user module keeps its own top-level names: when one of its declarations
   // collides with a name in an optional standard module, that whole module is
@@ -880,6 +880,7 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   const std::string stringSource = standardStringSource(&standardError);
   const std::string collectionSource =
       standardCollectionSource(&standardError);
+  const std::string fileSource = standardFileSource(&standardError);
   if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
       !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
       !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
@@ -892,6 +893,8 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       !loadStandardModule("<standard-string>", stringSource,
                           &userDeclarationNames) ||
       !loadStandardModule("<standard-collection>", collectionSource,
+                          &userDeclarationNames) ||
+      !loadStandardModule("<standard-file>", fileSource,
                           &userDeclarationNames)) {
     if (standardError.empty()) {
       standardError = "cannot read the standard library";
