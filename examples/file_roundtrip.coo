@@ -4,6 +4,7 @@
 // its own CTest work directory and uses a relative path, so Windows and POSIX
 // hosts exercise the same source. It also covers an empty write: the builtin
 // writes an empty file and `readAll` returns an empty string, not an error.
+@Result<integer>
 integer main() {
     File handle = File("coord_file_roundtrip.txt");
 
@@ -15,11 +16,11 @@ integer main() {
     print(handle.exists());
     print(handle.writeAll("hello world"));
     print(handle.exists());
-    print(handle.readAll());
+    print(handle.readAll().unwrap());
     print(handle.writeAll(""));
-    print(handle.readAll() == "");
+    print(handle.readAll().unwrap() == "");
     print(handle.writeAll("second line"));
-    print(handle.readAll() == "second line");
+    print(handle.readAll().unwrap() == "second line");
     print(handle.remove());
     print(handle.exists());
     return 0;

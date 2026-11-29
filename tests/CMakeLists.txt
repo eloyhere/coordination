@@ -2941,8 +2941,8 @@ add_test(NAME coord_e2e_file_read_missing
     -DCOORC=$<TARGET_FILE:coorc>
     -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/file_read_missing.coo
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_file_read_missing
-    -DEXPECT_STDERR=File::readAll
-    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+    -DEXPECTED=before|false
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
 add_test(NAME coord_e2e_file_user_name
   COMMAND ${CMAKE_COMMAND}

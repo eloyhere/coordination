@@ -1292,13 +1292,13 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **349 项**（1 个单元测试 + 348 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **354 项**（1 个单元测试 + 353 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 349 | 349 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 349 | 349 | 全量，`ctest -j 8` |
-| macOS | 预期 349 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 354 | 354 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 354 | 354 | 全量，`ctest -j 8` |
+| macOS | 预期 354 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
@@ -1513,10 +1513,10 @@ interface Writer {
 }
 ```
 
-- 所有可失败 IO 返回 `Result<T, Error>`；读完返回 `EndOfStream` 错误。当前语言无法在类方法上表达 `Result` 返回类型，因此下面的最小 `File` 包装对读取失败采用明确 abort，不伪造 Result。
+- 所有可失败 IO 返回 `Result<T, Error>`；读完返回 `EndOfStream` 错误。类方法现已支持 `@Result`/`@Expect`（success 包装、error 返回、自动冒泡与内建 Result 直接转发）；最小 `File.readAll()` 包装在本构建仍使用明确 abort，现可在编译器路径可用后迁移到 Result API。
 - `Span<T>` 是非拥有视图；`Span<const u8>` 表示只读字节区。
 - `Stream` 提供整段/按行/按字节偏移读写；行号 0 基，内部 LF，读时归一 CRLF/CR，写回 LF；跨平台一致。
-- `File`（**已在 `lib/standard/file.coo` 实现**）：`File(path)`、`readAll()`（失败时打印诊断并 abort）、`writeAll(text) -> boolean`、`exists()`、`remove()`；包装内建 `readFile/writeFile/fileExists/deleteFile`，由 bootstrap 加载，用户声明 `File` 时跳过。`Path`/`Directory`、`open/Stream`、`Reader`/`Writer`、元数据、追加/字节 IO 与 Console 仍属后续工作。
+- `File`（**已在 `lib/standard/file.coo` 实现**）：`File(path)`、`readAll()`（`@Result<string>`，直接转发内建 `readFile` 的 Result）、`writeAll(text) -> boolean`、`writeAllResult(text)`（`@Result<integer>`）、`exists()`、`remove()`；包装内建 `readFile/writeFile/fileExists/deleteFile`，由 bootstrap 加载，用户声明 `File` 时跳过。`Path`/`Directory`、`open/Stream`、`Reader`/`Writer`、元数据、追加/字节 IO 与 Console 仍属后续工作。
 - 语言内建的 `readFile`/`writeFile`/`fileExists`/`deleteFile`/`timeMillis`/`sleepMillis` 是编译器前导提供的快捷 API；标准库接管后仍保持同名兼容。
 
 ### 7.10 并发（atomic / thread）
@@ -2189,9 +2189,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 349 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 354 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **349 项**，且均 **349/349 通过**；macOS 注册同一套 349 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **354 项**，且均 **354/354 通过**；macOS 注册同一套 354 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 

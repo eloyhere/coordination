@@ -1291,13 +1291,13 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **349 tests** (1 unit test plus 348 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **354 tests** (1 unit test plus 353 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 349 | 349 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 349 | 349 | full suite, `ctest -j 8` |
-| macOS | 349 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 354 | 354 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 354 | 354 | full suite, `ctest -j 8` |
+| macOS | 354 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
@@ -1551,10 +1551,10 @@ interface Writer {
 }
 ```
 
-- All fallible IO returns `Result<T, Error>`; end-of-input returns an `EndOfStream` error. The current language cannot express a `Result` return type on a class method, so the minimal `File` wrapper below uses an explicit abort for read failures instead of faking a Result.
+- All fallible IO returns `Result<T, Error>`; end-of-input returns an `EndOfStream` error. Class methods now support `@Result`/`@Expect` (success wrapping, error returns, auto-bubbling and direct forwarding of built-in Results); the minimal `File.readAll()` wrapper still uses an explicit abort in this build, and can be migrated to a Result API now that the compiler path works.
 - `Span<T>` is a non-owning view; `Span<const u8>` is a read-only byte range.
 - `Stream` provides whole-text/line/byte-offset access; line indexes 0-based, internal LF, CRLF/CR normalized on read, LF on write; consistent across platforms.
-- `File` (**implemented** in `lib/standard/file.coo`): `File(path)`, `readAll()` (aborts with a diagnostic on failure), `writeAll(text) -> boolean`, `exists()`, `remove()`. It wraps the built-in `readFile/writeFile/fileExists/deleteFile`; the module is bootstrap-loaded and skipped when the user declares `File`. `Path`/`Directory`, `open/Stream`, `Reader`/`Writer`, metadata, append/byte IO and Console remain future work.
+- `File` (**implemented** in `lib/standard/file.coo`): `File(path)`, `readAll()` (`@Result<string>`, forwards the built-in `readFile` Result), `writeAll(text) -> boolean`, `writeAllResult(text)` (`@Result<integer>`), `exists()`, `remove()`. It wraps the built-in `readFile/writeFile/fileExists/deleteFile`; the module is bootstrap-loaded and skipped when the user declares `File`. `Path`/`Directory`, `open/Stream`, `Reader`/`Writer`, metadata, append/byte IO and Console remain future work.
 - Built-in `readFile`/`writeFile`/`fileExists`/`deleteFile`/`timeMillis`/`sleepMillis` are compiler-prelude conveniences; they remain source-compatible when the standard library takes over.
 
 ### 7.10 Concurrency (atomic / thread)
@@ -2228,9 +2228,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 349-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 354-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **349 tests** and passes **349/349** on both; macOS registers the same 349 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **354 tests** and passes **354/354** on both; macOS registers the same 354 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 

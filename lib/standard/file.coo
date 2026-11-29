@@ -11,34 +11,24 @@
 //
 // Failure semantics are explicit and differ by method:
 //
-// * `readAll()` returns the whole file. A missing/unreadable file is not
-//   turned into an empty string: the builtin Result is consumed with
-//   `expect`, which prints the diagnostic to stderr and aborts the process
-//   (`std::abort`, non-zero exit). This is a deliberate fallback, not a lossy
-//   API. The language cannot currently express an error-preserving result on a
-//   class method: `Result<T>` is a meta type and is rejected in a runtime
-//   return position (E2009), while `@Result<T>` on a method is not reflected at
-//   its call sites (a call still has the declared success type), so declaring
-//   `@Result<string> string readAll()` would advertise plain `string` and
-//   cannot propagate the builtin error. Rather than fake a `Result`, the
-//   failure path is an explicit, visible abort.
-// * `writeAll(text)` truncates/creates the file, writes `text` (an empty string
-//   writes an empty file) and returns true only when the builtin Result is a
-//   success. It returns false on failure and never aborts, so callers can
-//   handle a failed write.
-// * `exists()` is true only for an existing regular file; any error path is
-//   reported as false.
-// * `remove()` returns true only when the file was actually deleted; a missing
-//   file or a failed delete returns false.
+// * `readAll()` is a `@Result<string>` method and forwards the builtin
+//   `readFile` Result directly. Callers must handle it with `isOk()`/`unwrap()`
+//   or `return` (auto-bubbling inside another @Result context).
+// * `writeAll(text)` truncates/creates the file and returns true only on
+//   success; `writeAllResult(text)` preserves the builtin Result for callers
+//   that need the error value.
+// * `exists()` is true only for an existing regular file.
+// * `remove()` returns true only when the file was actually deleted.
 //
 // The class is bootstrap-loaded and skipped entirely when the user module
-// declares a top-level `File`, so user code is never shadowed or redeclared.
+// declares a top-level `File`.
 //
 // Interface:
 //   File(path)
 //   string path
-//   string readAll()          // aborts on a failed read
+//   @Result<string> string readAll()
 //   boolean writeAll(string text)
+//   @Result<integer> integer writeAllResult(string text)
 //   boolean exists()
 //   boolean remove()
 class File {
@@ -49,18 +39,21 @@ public:
         this.path = path;
     }
 
-    // Read the whole file. An unreadable path prints a diagnostic and aborts:
-    // the builtin `readFile` Result is consumed because a method cannot return
-    // Result.
+    // Read the whole file; the builtin Result is forwarded directly.
+    @Result<string>
     string readAll() {
-        return readFile(this.path).expect(
-            "File::readAll cannot read file: " + this.path);
+        return readFile(this.path);
     }
 
     // Truncate/create the file and write `text`. Returns false when the
     // builtin Result reports a failure; never aborts.
     boolean writeAll(string text) {
         return writeFile(this.path, text).isOk();
+    }
+
+    @Result<integer>
+    integer writeAllResult(string text) {
+        return writeFile(this.path, text);
     }
 
     // True only for an existing regular file.
