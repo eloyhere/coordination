@@ -1,0 +1,7 @@
+// The zero vector has no direction: normalized() asserts a strictly positive
+// length and aborts with the standard assertion failure.
+integer main() {
+    Vector2 zero = Vector2(0.0, 0.0);
+    print(zero.normalized().x);
+    return 0;
+}

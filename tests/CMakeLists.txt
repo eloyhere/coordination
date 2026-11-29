@@ -2611,3 +2611,59 @@ add_test(NAME coord_e2e_time_duration_user_name
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_time_duration_user_name
     -DEXPECTED=7
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+# --- Standard library: mathematics -------------------------------------------
+# mathematics.coo is part of the bootstrap, so these sources use Vector2/3/4,
+# Sqrt and Pow without an import. The vector test covers construction, add/sub/
+# scale, dot, length and normalized; the scalar test pins Sqrt(0)/Sqrt(-0.0),
+# Pow(0,0), zero and negative bases, fractional exponents and IEEE infinity.
+# The negative cases pin the checked zero-vector normalization and the checked
+# Sqrt domain, and user declarations of a class or function name skip the whole
+# optional module.
+add_test(NAME coord_e2e_mathematics_vectors
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_vectors.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_vectors
+    -DEXPECTED="3|4|4|6|2|2|6|8|11|5|0.6|0.8|1|2|2|4|6|7|-2|-2|-3|3|6|6|16|3|0.333333|0.666667|0.666667|1|2|3|4|5|5|5|5|-3|-1|1|3|0.5|1|1.5|2|10|5.47723|0.182574|0.365148|0.547723|0.730297"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_mathematics_scalar
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_scalar.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_scalar
+    -DEXPECTED="0|0|1|2|3|1.41421|0.5|1024|1|1|0|true|0.333333|2|-8|false|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_mathematics_normalized_zero
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_normalized_zero.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_normalized_zero
+    -DEXPECT_STDERR=assertion failed
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_mathematics_sqrt_negative
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_sqrt_negative.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_sqrt_negative
+    -DEXPECT_STDERR=assertion failed
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+add_test(NAME coord_e2e_mathematics_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_user_name
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_mathematics_user_function
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/mathematics_user_function.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_user_function
+    -DEXPECTED="10|6"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)

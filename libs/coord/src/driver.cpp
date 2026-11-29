@@ -824,9 +824,9 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   // Standard-library declarations are ordinary Coo sources loaded from
   // lib/standard: annotations.coo (meta-annotations and helpers), lambda.coo
   // (callable interfaces with abstract operator()), utility.coo (the stable
-  // utility entry point), random.coo (deterministic pseudo-random engines) and
-  // time.coo (checked Duration arithmetic). Only the meta-annotations are
-  // special in C++.
+  // utility entry point), mathematics.coo (vectors plus Sqrt/Pow), random.coo
+  // (deterministic pseudo-random engines) and time.coo (checked Duration
+  // arithmetic). Only the meta-annotations are special in C++.
   //
   // A user module keeps its own top-level names: when one of its declarations
   // collides with a name in an optional standard module, that whole module is
@@ -871,11 +871,15 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       standardAnnotationsSource(&standardError);
   const std::string lambdaSource = standardLambdaSource(&standardError);
   const std::string utilitySource = standardUtilitySource(&standardError);
+  const std::string mathematicsSource =
+      standardMathematicsSource(&standardError);
   const std::string randomSource = standardRandomSource(&standardError);
   const std::string timeSource = standardTimeSource(&standardError);
   if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
       !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
       !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
+      !loadStandardModule("<standard-mathematics>", mathematicsSource,
+                          &userDeclarationNames) ||
       !loadStandardModule("<standard-random>", randomSource,
                           &userDeclarationNames) ||
       !loadStandardModule("<standard-time>", timeSource,

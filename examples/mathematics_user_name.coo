@@ -1,0 +1,20 @@
+// A user top-level name wins over the optional standard module: the driver
+// skips mathematics.coo entirely instead of redeclaring or shadowing `Vector2`.
+class Vector2 {
+public:
+    float value;
+
+    Vector2(float value) {
+        this.value = value;
+    }
+
+    float marker() {
+        return this.value;
+    }
+}
+
+integer main() {
+    Vector2 local = Vector2(7.0);
+    print(local.marker());
+    return 0;
+}

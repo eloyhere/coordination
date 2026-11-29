@@ -33,4 +33,12 @@ namespace coord {
 /// when the user module already declares `Duration`.
 [[nodiscard]] std::string standardTimeSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard mathematics library
+/// (`lib/standard/mathematics.coo`): `Vector2`/`Vector3`/`Vector4` with
+/// add/sub/scale/dot/length/normalized, plus `Sqrt` and `Pow`. The whole module
+/// is skipped by the driver when the user module already declares any of its
+/// top-level names. `Matrix`, `Sin` and `Cos` are deliberately not provided.
+[[nodiscard]] std::string standardMathematicsSource(
+    std::string* error = nullptr);
+
 }  // namespace coord

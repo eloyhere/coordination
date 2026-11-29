@@ -1,0 +1,81 @@
+// Vector2/Vector3/Vector4 construction, component arithmetic, dot product,
+// length and normalization. All component values are chosen to be exactly
+// representable where possible, so the printed results are host-independent.
+integer main() {
+    Vector2 a = Vector2(3.0, 4.0);
+    print(a.x);
+    print(a.y);
+
+    Vector2 b = Vector2(1.0, 2.0);
+    Vector2 sum2 = a.add(b);
+    print(sum2.x);
+    print(sum2.y);
+    Vector2 difference2 = a.sub(b);
+    print(difference2.x);
+    print(difference2.y);
+    Vector2 scaled2 = a.scale(2.0);
+    print(scaled2.x);
+    print(scaled2.y);
+    print(a.dot(b));
+    print(a.length());
+
+    // 3-4-5: normalization gives exactly 0.6 and 0.8.
+    Vector2 unit2 = a.normalized();
+    print(unit2.x);
+    print(unit2.y);
+
+    Vector3 c = Vector3(1.0, 2.0, 2.0);
+    print(c.x);
+    print(c.y);
+    print(c.z);
+    Vector3 sum3 = c.add(Vector3(3.0, 4.0, 5.0));
+    print(sum3.x);
+    print(sum3.y);
+    print(sum3.z);
+    Vector3 difference3 = c.sub(Vector3(3.0, 4.0, 5.0));
+    print(difference3.x);
+    print(difference3.y);
+    print(difference3.z);
+    Vector3 scaled3 = c.scale(3.0);
+    print(scaled3.x);
+    print(scaled3.y);
+    print(scaled3.z);
+    print(c.dot(Vector3(2.0, 3.0, 4.0)));
+    print(c.length());
+
+    // 1-2-2 has length 3; normalization keeps the printed thirds.
+    Vector3 unit3 = c.normalized();
+    print(unit3.x);
+    print(unit3.y);
+    print(unit3.z);
+
+    Vector4 d = Vector4(1.0, 2.0, 3.0, 4.0);
+    print(d.x);
+    print(d.y);
+    print(d.z);
+    print(d.w);
+    Vector4 sum4 = d.add(Vector4(4.0, 3.0, 2.0, 1.0));
+    print(sum4.x);
+    print(sum4.y);
+    print(sum4.z);
+    print(sum4.w);
+    Vector4 difference4 = d.sub(Vector4(4.0, 3.0, 2.0, 1.0));
+    print(difference4.x);
+    print(difference4.y);
+    print(difference4.z);
+    print(difference4.w);
+    Vector4 scaled4 = d.scale(0.5);
+    print(scaled4.x);
+    print(scaled4.y);
+    print(scaled4.z);
+    print(scaled4.w);
+    print(d.dot(Vector4(1.0, 1.0, 1.0, 1.0)));
+    print(d.length());
+
+    Vector4 unit4 = d.normalized();
+    print(unit4.x);
+    print(unit4.y);
+    print(unit4.z);
+    print(unit4.w);
+    return 0;
+}

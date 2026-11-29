@@ -1,0 +1,5 @@
+// Sqrt is checked: a negative argument aborts instead of returning NaN.
+integer main() {
+    print(Sqrt(-1.0));
+    return 0;
+}

@@ -67,4 +67,8 @@ std::string standardTimeSource(std::string* error) {
   return readStandardFile("time.coo", error);
 }
 
+std::string standardMathematicsSource(std::string* error) {
+  return readStandardFile("mathematics.coo", error);
+}
+
 }  // namespace coord

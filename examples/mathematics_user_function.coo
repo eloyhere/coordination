@@ -1,0 +1,15 @@
+// A user function name also skips the whole standard mathematics module: the
+// standard Sqrt/Pow (and the vector classes) are not loaded.
+float Sqrt(float value) {
+    return value + 1.0;
+}
+
+float Pow(float base, float exponent) {
+    return base * exponent;
+}
+
+integer main() {
+    print(Sqrt(9.0));
+    print(Pow(2.0, 3.0));
+    return 0;
+}

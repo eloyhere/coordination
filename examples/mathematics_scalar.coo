@@ -1,0 +1,26 @@
+// Scalar Sqrt/Pow boundaries: zero, negative zero, fractional exponents,
+// negative bases (integral exponent is defined, fractional exponent is NaN)
+// and IEEE infinity on overflow.
+integer main() {
+    print(Sqrt(0.0));
+    print(Sqrt(-0.0));
+    print(Sqrt(1.0));
+    print(Sqrt(4.0));
+    print(Sqrt(9.0));
+    print(Sqrt(2.0));
+    print(Sqrt(0.25));
+
+    print(Pow(2.0, 10.0));
+    print(Pow(2.0, 0.0));
+    print(Pow(0.0, 0.0));
+    print(Pow(0.0, 2.0));
+    print(Pow(0.0, -1.0) > 0.0);
+    print(Pow(3.0, -1.0));
+    print(Pow(4.0, 0.5));
+    print(Pow(-2.0, 3.0));
+    // NaN never equals itself, so a fractional power of a negative base is
+    // observable without depending on how the host prints NaN.
+    print(Pow(-2.0, 0.5) == Pow(-2.0, 0.5));
+    print(Pow(2.0, 1024.0) > 0.0);
+    return 0;
+}

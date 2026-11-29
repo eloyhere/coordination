@@ -1,0 +1,165 @@
+// Standard mathematics: small vector types and scalar helpers.
+//
+// The module is ordinary Coo source with no native/FFI dependency. `float`
+// components and `float` arithmetic map to IEEE 754 doubles, so the results are
+// portable across the Windows and Linux hosts the test suite covers.
+//
+// Interface:
+//   Vector2(x, y) / Vector3(x, y, z) / Vector4(x, y, z, w)
+//   add(other) / sub(other) / scale(factor)
+//   dot(other) / length() / normalized()
+//   Sqrt(value) / Pow(base, exponent)
+//
+// `length()` is `sqrt(dot(self))`, computed with the built-in float method
+// `powerAsBase(0.5)` (`x.powerAsBase(e)` means `x^e`). `normalized()` asserts
+// that the length is strictly positive before dividing, so scaling the zero
+// vector aborts with the standard assertion failure instead of producing NaN.
+//
+// `Sqrt` is checked: a negative (or NaN) argument aborts with the standard
+// assertion failure, while `Sqrt(0)`, `Sqrt(-0.0)` and positive values are
+// defined.
+//
+// `Pow` deliberately keeps IEEE `std::pow` semantics rather than adding a
+// second domain check:
+//   Pow(0, 0)     == 1
+//   Pow(0, 2)     == 0
+//   Pow(0, -1)    == +infinity
+//   Pow(-2, 3)    == -8        (integral exponent is defined)
+//   Pow(-2, 0.5)  == NaN       (negative base with a fractional exponent)
+// Non-finite results are not errors: comparisons follow IEEE (NaN != NaN) and
+// `print` emits the host's non-finite spelling (`inf`, `-inf`, `nan`) instead
+// of aborting.
+//
+// Not implemented here, so they are not faked:
+//   - `Matrix` (the design document lists it; this slice provides vectors only)
+//   - `Sin`/`Cos` (a Taylor series would need argument reduction and a stated
+//     error bound, so this minimal module leaves them out)
+class Vector2 {
+public:
+    float x;
+    float y;
+
+    Vector2(float x, float y) {
+        this.x = x;
+        this.y = y;
+    }
+
+    Vector2 add(Vector2 other) {
+        return Vector2(this.x + other.x, this.y + other.y);
+    }
+
+    Vector2 sub(Vector2 other) {
+        return Vector2(this.x - other.x, this.y - other.y);
+    }
+
+    Vector2 scale(float factor) {
+        return Vector2(this.x * factor, this.y * factor);
+    }
+
+    float dot(Vector2 other) {
+        return this.x * other.x + this.y * other.y;
+    }
+
+    float length() {
+        return this.dot(this).powerAsBase(0.5);
+    }
+
+    Vector2 normalized() {
+        float vectorLength = this.length();
+        assert(vectorLength > 0.0);
+        return this.scale(1.0 / vectorLength);
+    }
+}
+
+class Vector3 {
+public:
+    float x;
+    float y;
+    float z;
+
+    Vector3(float x, float y, float z) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+    }
+
+    Vector3 add(Vector3 other) {
+        return Vector3(this.x + other.x, this.y + other.y, this.z + other.z);
+    }
+
+    Vector3 sub(Vector3 other) {
+        return Vector3(this.x - other.x, this.y - other.y, this.z - other.z);
+    }
+
+    Vector3 scale(float factor) {
+        return Vector3(this.x * factor, this.y * factor, this.z * factor);
+    }
+
+    float dot(Vector3 other) {
+        return this.x * other.x + this.y * other.y + this.z * other.z;
+    }
+
+    float length() {
+        return this.dot(this).powerAsBase(0.5);
+    }
+
+    Vector3 normalized() {
+        float vectorLength = this.length();
+        assert(vectorLength > 0.0);
+        return this.scale(1.0 / vectorLength);
+    }
+}
+
+class Vector4 {
+public:
+    float x;
+    float y;
+    float z;
+    float w;
+
+    Vector4(float x, float y, float z, float w) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.w = w;
+    }
+
+    Vector4 add(Vector4 other) {
+        return Vector4(this.x + other.x, this.y + other.y, this.z + other.z,
+                       this.w + other.w);
+    }
+
+    Vector4 sub(Vector4 other) {
+        return Vector4(this.x - other.x, this.y - other.y, this.z - other.z,
+                       this.w - other.w);
+    }
+
+    Vector4 scale(float factor) {
+        return Vector4(this.x * factor, this.y * factor, this.z * factor,
+                       this.w * factor);
+    }
+
+    float dot(Vector4 other) {
+        return this.x * other.x + this.y * other.y + this.z * other.z +
+               this.w * other.w;
+    }
+
+    float length() {
+        return this.dot(this).powerAsBase(0.5);
+    }
+
+    Vector4 normalized() {
+        float vectorLength = this.length();
+        assert(vectorLength > 0.0);
+        return this.scale(1.0 / vectorLength);
+    }
+}
+
+float Sqrt(float value) {
+    assert(value >= 0.0);
+    return value.powerAsBase(0.5);
+}
+
+float Pow(float base, float exponent) {
+    return base.powerAsBase(exponent);
+}
