@@ -6,7 +6,7 @@ Coordination 是面向系统编程的静态类型语言：**没有宏**，编译
 
 - 源文件 `.coo`；模块接口 `.coox`；编译器 `coorc`。
 - 包清单 `coordination.toml` / `coord.pkg`；锁文件 `coord.lock`。
-- 当前基线：**Windows 与 Linux 均为 346/346 项 CTest 通过**（两边注册同一套 346 项）；macOS 注册同一套测试，但本环境未运行。
+- 当前基线：**Windows 与 Linux 均为 349/349 项 CTest 通过**（两边注册同一套 349 项）；macOS 注册同一套测试，但本环境未运行。
 - 语言与工具链仍在 M3 收尾；规范以 [framework.zh-CN.md](framework.zh-CN.md) / [framework.md](framework.md) 为准，本文只负责“怎么用”。
 
 ## 1 30 秒跑起来
@@ -115,14 +115,14 @@ ctest --test-dir out/build/linux-release --output-on-failure
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 346 | 346 | `out\build\coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 346 | 346 | 全量，`ctest -j 8` |
-| macOS | 预期 346 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 349 | 349 | `out\build\coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 349 | 349 | 全量，`ctest -j 8` |
+| macOS | 预期 349 | 未运行 | 同一注册；本环境无 macOS |
 
 目前没有 Windows 专属或 POSIX 专属 e2e。宿主差异（可执行后缀、CRLF 输出、`file://` 路径）由脚本归一化吸收而不是跳过测试；将来若有平台专属测试，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。仓库已加入 GitHub Actions 工作流 `.github/workflows/ci.yml`，在 `ubuntu-latest` 与 `windows-latest` 上 configure/build/ctest；本环境尚未实际执行该工作流。
 
 - Windows 使用 `windows-base` 派生 preset（Ninja + cl）；Linux/macOS 使用 `linux-release`/`macos-release`/`linux-debug`。
-- `ctest` 在所有平台注册 **346 项**（1 个单元测试 + 345 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
+- `ctest` 在所有平台注册 **349 项**（1 个单元测试 + 348 个 e2e），注册不再使用一揽子编译器 guard。`coord_e2e_packages` 不依赖宿主编译器与网络，`coord_e2e_packages_build` 与其它 e2e 需要可用的宿主 C++ 工具链。
 - Sanitizer：`cmake -S . -B out/build/asan -G Ninja -DCOORD_SANITIZE=ON` 启用 ASan + UBSan；提供 `linux-sanitize` 预设。若不关心泄漏检查，运行测试时设 `ASAN_OPTIONS=detect_leaks=0`。
 - 解析器/编译器 fuzz：用 Clang 加 `-DCOORD_FUZZ=ON` 构建，见 [tests/fuzz/README.md](tests/fuzz/README.md)。解析器 fuzzer 已发现诊断无限增长问题；编译器 fuzzer 覆盖 Sema/emitter，要求 `Checker` 的生命周期长于 emitter。
 - 修改头文件后必须 `--clean-first`；生成 C++ 可用 `coorc --emit-cpp out\x.cpp file.coo` 保留检查。
@@ -244,7 +244,7 @@ coorc build . -o out\my_app.exe
 
 ## 6 跨平台
 
-Windows/Linux 运行完整 346 项测试（346/346）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
+Windows/Linux 运行完整 349 项测试（349/349）；macOS 注册同一套但本环境预期/未运行。详细矩阵见 [framework.zh-CN.md](framework.zh-CN.md) §6.6；宿主/target 三元组与编译器探测见 §6.5。
 
 - 生成程序使用 C++20，按平台使用 `wmain`/`main`；路径/文件 API 为 UTF-8；见 §9.5。
 - native 交叉编译由清单/toolchain 驱动；MSVC 不能交叉编译，交叉目标不能 `run`；见 §9.6。
@@ -314,7 +314,7 @@ integer main() {
 | [`tools/coorc`](tools/coorc) | CLI：编译、测试、包管理、镜像与诊断命令 |
 | [`tests`](tests) | 单元测试、CTest、e2e 脚本与 fixtures |
 | [`examples`](examples) | 可运行 `.coo` 示例 |
-| [`lib/standard`](lib/standard) | 当前标准库源：`annotations.coo`、`collection.coo`、`lambda.coo`、`mathematics.coo`、`random.coo`、`string.coo`、`time.coo` 与 `utility.coo`；`documentation.coo` 是设计稿，未加载 |
+| [`lib/standard`](lib/standard) | 当前标准库源：`annotations.coo`、`collection.coo`、`file.coo`、`lambda.coo`、`mathematics.coo`、`random.coo`、`string.coo`、`time.coo` 与 `utility.coo`；`documentation.coo` 是设计稿，未加载 |
 | [`framework.md`](framework.md) / [`framework.zh-CN.md`](framework.zh-CN.md) | 权威框架与语言规范 |
 | [`docs/grammar.ebnf`](docs/grammar.ebnf) | 跟踪 lexer/parser 的形式文法 |
 
@@ -336,6 +336,7 @@ integer main() {
 - Thread v0：内建 move-only `Thread`，由 `() -> void` 入口构造，支持 `join()`/`detach()`/`joinable()`/`hardwareConcurrency()`。入口闭包必须拥有捕获（`[]`、`[=]`、`[x]`、`@Share` 拷贝）；`[&]`、`[&x]`、`[this]` 与调用期借用的函数值报 `E2090`。可 join 的线程必须在析构前 join/detach；共享可变状态不保证无数据竞争，同步原语、scoped thread 与非局部 `Thread` 位置仍属 ⏳。
 - 所有权与 borrow 检查仍是保守子集：`&` 不能返回/存字段/作容器元素；按引用闭包不能返回、存入字段/容器字面量或赋给外层作用域变量（`E2039`），完整跨线程借用与生命周期分析仍待补。函数类型参数按调用期借用处理：返回或存储它们会被拒绝。
 - 别名局部变量声明 `l.Payload p = ...` 有语法歧义，当前只完整支持参数/返回类型位置。
+- 类方法暂不能返回 `Result<T>`：方法上不能声明 Result 返回类型，`@Result` 标注在方法上不会传播到调用点，把内建 Result 通过 `@Result` 直接转发目前 lowering 不正确。因此标准库 `File.readAll()` 失败时打印诊断并 abort，不伪造 Result。
 - 包管理：workspace 只解析不递归安装；无 feature、git 依赖。包签名/公钥信任链是明确的 v0 非目标（边界是 checksum + TLS + publish token，不实现伪造密码学）。`[trust] require_checksum` 与非 loopback HTTP 拒绝已实现；`search` 依赖 `index.toml`。
 - 交叉编译：native 项目由 `[build].target` + `[toolchain.<target>]` 驱动（程序与 bridge 同一 `cxx`）；外部 target 可用 `--emit-cpp` 做 compile-only。链接外部 target 需要已安装的交叉工具链，MSVC 宿主不能交叉编译，交叉目标不能运行。
 - native bridge 遗留：为其它 target 构建的 object 只能由链接器发现；`--incremental` 不跟踪 `@Native` 声明的头文件（只跟踪源码、清单、objects 与工具链配置）；状态码 → Result proxy 映射、用户 C++ 异常（no-throw 契约未强制）、回调与单文件 `@Native` 仍为 ⏳。
