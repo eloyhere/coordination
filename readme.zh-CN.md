@@ -340,6 +340,7 @@ integer main() {
 - 包管理：workspace 只解析不递归安装；无 feature、git 依赖。包签名/公钥信任链是明确的 v0 非目标（边界是 checksum + TLS + publish token，不实现伪造密码学）。`[trust] require_checksum` 与非 loopback HTTP 拒绝已实现；`search` 依赖 `index.toml`。
 - 交叉编译：native 项目由 `[build].target` + `[toolchain.<target>]` 驱动（程序与 bridge 同一 `cxx`）；外部 target 可用 `--emit-cpp` 做 compile-only。链接外部 target 需要已安装的交叉工具链，MSVC 宿主不能交叉编译，交叉目标不能运行。
 - native bridge 遗留：为其它 target 构建的 object 只能由链接器发现；`--incremental` 不跟踪 `@Native` 声明的头文件（只跟踪源码、清单、objects 与工具链配置）；状态码 → Result proxy 映射、用户 C++ 异常（no-throw 契约未强制）、回调与单文件 `@Native` 仍为 ⏳。
+- 架构 blocker：尚无直接对象/汇编后端（M4）；包公钥签名是明确非目标；名义 class 实现 callable interface、通过函数值调用 default 方法不支持；virtual/interface 的 method-level proxy 没有静态调用点；128-bit 独立 TU 不支持（所有模块共用一个 C++ TU，native 128-bit 签名被拒绝）；`Span`、文件流、`Instant` 与系统 `Clock` 需要 runtime/native 边界；`documentation.coo` 仍是设计稿。
 - 修改头文件后必须清理重建；Windows 上 Ninja 对 MSVC 中文 `showIncludes` 不可靠。
 - 测试数量是撰写时已验证的基线；请在本机重新运行 `ctest` 确认。
 - 生成 C++ 后端是单翻译单元；大型项目/多模块链接与标准库完整 API 仍在推进。

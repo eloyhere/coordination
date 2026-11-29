@@ -2217,7 +2217,7 @@ coorc config list|get|set
 
 ### 11.4 后续里程碑（M4）
 
-M4 保留为后端与自举：LLVM 或自研后端、布局/vtable/错误 ABI/调试信息、自举。M4 不进入本目标。
+M4 保留为后端与自举：LLVM 或自研后端、布局/vtable/错误 ABI/调试信息、自举。M4 不进入本目标。以下项目因此明确记录为架构 blocker，而不是静默宣称完成：1）当前后端生成 C++20 源码，不直接生成对象/汇编，因此不存在直接二进制/汇编后端；2）包公钥签名需要外部密码学依赖，是明确的非目标；3）名义 class 实现 callable interface、通过函数值调用 default 方法，与当前函数值/fat-pointer 模型不兼容；4）method-level proxy 对 virtual/interface 分派没有单一静态调用点，已拒绝；5）128-bit 值的独立 translation unit 不支持，因为所有 Coo 模块合并成单个 C++ TU，native 128-bit 签名也被拒绝；6）`Span`/文件流/`Instant`/系统 `Clock` 仍需要 runtime/native 边界；7）`documentation.coo` 仍是设计稿，未加载。这些需要独立的后端/运行时项目，而不是再一个小切片。
 
 ### 11.5 横向风险与待决问题
 

@@ -2256,7 +2256,7 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.4 Next Milestone (M4)
 
-M4 is reserved for backend work and self-hosting: LLVM or a custom backend, layout/vtable/error ABI/debug info, and self-hosting. M4 is outside this goal.
+M4 is reserved for backend work and self-hosting: LLVM or a custom backend, layout/vtable/error ABI/debug info, and self-hosting. M4 is outside this goal. The following items are therefore recorded as architectural blockers rather than silently claimed as complete: (1) the current backend emits C++20 source, not objects/assembly, so a direct binary/assembly backend does not exist; (2) package public-key signatures require a crypto dependency and remain an explicit non-goal; (3) nominal classes implementing a callable interface and default-method calls through function values are not supported by the current function-value/fat-pointer model; (4) method-level proxy expansion for virtual/interface dispatch has no single static call site and is rejected; (5) independent translation units for 128-bit values are not supported because all Coo modules are merged into one C++ TU, and native 128-bit signatures are rejected; (6) `Span`/file streams/`Instant`/system `Clock` still need runtime/native boundaries; (7) the `documentation.coo` API remains a design draft and is not loaded. These require separate backend/runtime projects, not another small slice.
 
 ### 11.5 Cross-Cutting Risks and Open Questions
 
