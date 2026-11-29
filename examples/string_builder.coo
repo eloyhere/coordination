@@ -1,0 +1,12 @@
+integer main() {
+    StringBuilder builder;
+    builder.append("a");
+    builder.append("b");
+    print(builder.toString());
+
+    builder.clear();
+    builder.appendLine("cd");
+    print(builder.toString());
+    print(builder.partCount());
+    return 0;
+}

@@ -41,4 +41,10 @@ namespace coord {
 [[nodiscard]] std::string standardMathematicsSource(
     std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard string helper library
+/// (`lib/standard/string.coo`): `StringBuilder` with append/appendLine/clear/
+/// partCount/toString. The module is skipped entirely if the user already
+/// declares `StringBuilder`.
+[[nodiscard]] std::string standardStringSource(std::string* error = nullptr);
+
 }  // namespace coord

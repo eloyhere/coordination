@@ -875,6 +875,7 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       standardMathematicsSource(&standardError);
   const std::string randomSource = standardRandomSource(&standardError);
   const std::string timeSource = standardTimeSource(&standardError);
+  const std::string stringSource = standardStringSource(&standardError);
   if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
       !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
       !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
@@ -883,6 +884,8 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       !loadStandardModule("<standard-random>", randomSource,
                           &userDeclarationNames) ||
       !loadStandardModule("<standard-time>", timeSource,
+                          &userDeclarationNames) ||
+      !loadStandardModule("<standard-string>", stringSource,
                           &userDeclarationNames)) {
     if (standardError.empty()) {
       standardError = "cannot read the standard library";

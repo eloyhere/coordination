@@ -1,0 +1,11 @@
+class StringBuilder {
+public:
+    integer value;
+}
+
+integer main() {
+    StringBuilder builder;
+    builder.value = 7;
+    print(builder.value);
+    return 0;
+}

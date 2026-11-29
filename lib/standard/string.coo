@@ -1,0 +1,37 @@
+// Standard string helpers.
+//
+// Built-in `string` is immutable; StringBuilder collects fragments and
+// concatenates them on demand. `length()` is intentionally not provided yet:
+// the current built-in string API has no byte-length method, so exposing a
+// fragment count as "length" would be misleading.
+
+class StringBuilder {
+public:
+    Array<string> parts;
+
+    StringBuilder() {}
+
+    void append(string value) {
+        parts.pushBack(value);
+    }
+
+    void appendLine(string value) {
+        parts.pushBack(value + "\n");
+    }
+
+    void clear() {
+        parts.clear();
+    }
+
+    integer partCount() {
+        return parts.length();
+    }
+
+    string toString() {
+        string result = "";
+        for part in parts {
+            result = result + part;
+        }
+        return result;
+    }
+}

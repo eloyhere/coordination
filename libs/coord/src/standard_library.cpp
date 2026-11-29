@@ -71,4 +71,8 @@ std::string standardMathematicsSource(std::string* error) {
   return readStandardFile("mathematics.coo", error);
 }
 
+std::string standardStringSource(std::string* error) {
+  return readStandardFile("string.coo", error);
+}
+
 }  // namespace coord

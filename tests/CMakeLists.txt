@@ -2809,3 +2809,19 @@ add_test(NAME coord_e2e_mathematics_user_function
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_mathematics_user_function
     -DEXPECTED="10|6"
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_string_builder
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/string_builder.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_string_builder
+    -DEXPECTED=ab|cd||1
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_string_builder_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/string_builder_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_string_builder_user_name
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
