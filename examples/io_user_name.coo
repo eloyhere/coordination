@@ -1,0 +1,12 @@
+class Reader {
+public:
+    integer value;
+}
+
+@Result<integer>
+integer main() {
+    Reader reader;
+    reader.value = 7;
+    print(reader.value);
+    return 0;
+}

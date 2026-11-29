@@ -47,6 +47,12 @@ namespace coord {
 /// declares `StringBuilder`.
 [[nodiscard]] std::string standardStringSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the minimal standard IO library
+/// (`lib/standard/io.coo`): Reader/Writer plus in-memory StringReader and
+/// StringWriter. File/Stream/Span/Console are future work. Skipped entirely
+/// when the user declares one of its top-level names.
+[[nodiscard]] std::string standardIoSource(std::string* error = nullptr);
+
 /// Read the ordinary Coo source of the standard collection helper library
 /// (`lib/standard/collection.coo`): generic `any`, `all`, `count`, `filter` and
 /// `map` over `Array<T>` with a function-typed predicate/transform. The whole

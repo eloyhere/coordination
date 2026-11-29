@@ -1,0 +1,68 @@
+// Standard minimal IO layer.
+//
+// v0 provides in-memory text readers/writers only. File/Stream/Span/Console are
+// future work; no native/FFI dependency is introduced here.
+//
+// The module is bootstrap-loaded and skipped entirely when the user declares
+// any of its top-level names (Reader, Writer, StringReader, StringWriter).
+
+interface Reader {
+    @Result<string>
+    string readLine();
+
+    boolean eof();
+}
+
+interface Writer {
+    void write(string text);
+    void writeln(string text);
+    string toString();
+}
+
+class StringReader implements Reader {
+public:
+    Array<string> lines;
+    integer index;
+
+    StringReader(Array<string> lines) {
+        this.lines = lines;
+        this.index = 0;
+    }
+
+    @Result<string>
+    override string readLine() {
+        if (this.index >= this.lines.length()) {
+            return error("StringReader: end of input");
+        }
+        string line = this.lines[this.index];
+        this.index = this.index + 1;
+        return line;
+    }
+
+    override boolean eof() {
+        return this.index >= this.lines.length();
+    }
+}
+
+class StringWriter implements Writer {
+public:
+    Array<string> parts;
+
+    StringWriter() {}
+
+    override void write(string text) {
+        this.parts.pushBack(text);
+    }
+
+    override void writeln(string text) {
+        this.parts.pushBack(text + "\n");
+    }
+
+    override string toString() {
+        string result = "";
+        for part in this.parts {
+            result = result + part;
+        }
+        return result;
+    }
+}

@@ -881,6 +881,7 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   const std::string collectionSource =
       standardCollectionSource(&standardError);
   const std::string fileSource = standardFileSource(&standardError);
+  const std::string ioSource = standardIoSource(&standardError);
   if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
       !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
       !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
@@ -895,6 +896,8 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       !loadStandardModule("<standard-collection>", collectionSource,
                           &userDeclarationNames) ||
       !loadStandardModule("<standard-file>", fileSource,
+                          &userDeclarationNames) ||
+      !loadStandardModule("<standard-io>", ioSource,
                           &userDeclarationNames)) {
     if (standardError.empty()) {
       standardError = "cannot read the standard library";

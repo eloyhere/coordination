@@ -1,0 +1,17 @@
+@Result<integer>
+integer main() {
+    Array<string> lines = ["a", "b"];
+    StringReader reader = StringReader(lines);
+
+    print(reader.eof());
+    print(reader.readLine().unwrap());
+    print(reader.readLine().unwrap());
+    print(reader.eof());
+    print(reader.readLine().isErr());
+
+    StringWriter writer = StringWriter();
+    writer.write("x");
+    writer.write("y");
+    print(writer.toString());
+    return 0;
+}

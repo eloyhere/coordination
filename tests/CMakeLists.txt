@@ -2951,3 +2951,19 @@ add_test(NAME coord_e2e_file_user_name
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_file_user_name
     -DEXPECTED=user:local
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_io_string
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/io_string.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_io_string
+    -DEXPECTED="false|a|b|true|true|xy"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_io_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/io_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_io_user_name
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)

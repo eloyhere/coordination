@@ -1292,19 +1292,19 @@ coorc CLI
 
 ### 6.6 测试现状
 
-`ctest` 在所有平台注册 **354 项**（1 个单元测试 + 353 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
+`ctest` 在所有平台注册 **356 项**（1 个单元测试 + 355 个 e2e）；`tests/CMakeLists.txt` 不再用一揽子编译器 guard。测试套件本身跨平台：`coorc` 调用 driver 选定的宿主编译器（Windows 为 MSVC，POSIX 为 `c++`/g++），生成程序是可移植 C++20；脚本只对可执行后缀、CRLF 输出与 `file://` 写法做归一化，不靠跳过测试。目前没有 Windows 专属或 POSIX 专属 e2e；将来若确有需要，必须用带注释的 `if(WIN32)`/`if(UNIX)` 单独包裹。
 
 | 操作系统 | 注册 CTest | 通过 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64（MSVC 19.52 / VS 2022） | 354 | 354 | `out/build/coord-tests` clean build |
-| Linux（WSL Ubuntu 26.04，g++ 15.2） | 354 | 354 | 全量，`ctest -j 8` |
-| macOS | 预期 354 | 未运行 | 同一注册；本环境无 macOS |
+| Windows x64（MSVC 19.52 / VS 2022） | 356 | 356 | `out/build/coord-tests` clean build |
+| Linux（WSL Ubuntu 26.04，g++ 15.2） | 356 | 356 | 全量，`ctest -j 8` |
+| macOS | 预期 356 | 未运行 | 同一注册；本环境无 macOS |
 
 单元测试覆盖词法/解析、Scope/RAII、编译期求值、代码生成、Optional/所有权、proxy/反射、`fix`、lambda/match、线程/同步/复制、注解处理器、包依赖图、outline/hint 与 `@Test`。e2e 覆盖示例与 fixtures：编译/运行、负例、确定性与增量、包管理器/镜像/注册表、注解处理器、Optional/`@Constructure`/`@Destructure`、代码块保留、`fix`/radix、lambda/match、函数值、thread/mutex/atomic/lock、copy、Safe/Unsafe 与 native bridge。完整列表见 [`tests/CMakeLists.txt`](tests/CMakeLists.txt)。`coord_e2e_packages` 不依赖宿主编译器与网络；`coord_e2e_packages_build` 需要可用宿主 C++ 工具链。
 
 ## 7 标准库设计
 
-> 本节是标准库的**设计目标**，不是完整实现清单。当前编译器 bootstrap 只加载 `lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`（`libs/coord/src/driver.cpp:825-853`）；下面的其它模块都是设计稿，尚不可 import。设计与实现冲突时以实现为准，并回写本节。
+> 本节是标准库的**设计目标**，不是完整实现清单。当前编译器 bootstrap 只加载 `lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/io.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`（`libs/coord/src/driver.cpp:825-853`）；下面的其它模块都是设计稿，尚不可 import。设计与实现冲突时以实现为准，并回写本节。
 
 ### 7.1 目标与约束
 
@@ -1343,7 +1343,7 @@ import collection as c;     // 限定名：c.Array<T>
 import string;              // string 扩展与 StringBuilder
 ```
 
-这张表是设计目标。当前只加载 `lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`；`import collection;`、`import file;` 等模块尚不存在，需等实现并加入 bootstrap。模块内部可以拆文件，但 `import collection;` 的语义是看到该模块的公开导出集合。
+这张表是设计目标。当前只加载 `lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/io.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`；`import collection;`、`import file;` 等模块尚不存在，需等实现并加入 bootstrap。模块内部可以拆文件，但 `import collection;` 的语义是看到该模块的公开导出集合。
 
 ### 7.3 Prelude 与命名
 
@@ -1514,8 +1514,7 @@ interface Writer {
 ```
 
 - 所有可失败 IO 返回 `Result<T, Error>`；读完返回 `EndOfStream` 错误。类方法现已支持 `@Result`/`@Expect`（success 包装、error 返回、自动冒泡与内建 Result 直接转发）；最小 `File.readAll()` 包装在本构建仍使用明确 abort，现可在编译器路径可用后迁移到 Result API。
-- `Span<T>` 是非拥有视图；`Span<const u8>` 表示只读字节区。
-- `Stream` 提供整段/按行/按字节偏移读写；行号 0 基，内部 LF，读时归一 CRLF/CR，写回 LF；跨平台一致。
+- 最小 `Reader`/`Writer`（**已在 `lib/standard/io.coo` 实现**）：`Reader.readLine()` 返回 `@Result<string>`，`Reader.eof()` 返回 boolean；`StringReader(Array<string>)` 按行读取，输入结束返回错误；`StringWriter` 提供 `write/writeln/toString`。模块由 bootstrap 加载，用户声明任一顶层名字时跳过。`Span<T>` 字节视图、文件流、`Stream`、`Console`、缓冲与目录/路径 API 仍属后续工作。
 - `File`（**已在 `lib/standard/file.coo` 实现**）：`File(path)`、`readAll()`（`@Result<string>`，直接转发内建 `readFile` 的 Result）、`writeAll(text) -> boolean`、`writeAllResult(text)`（`@Result<integer>`）、`exists()`、`remove()`；包装内建 `readFile/writeFile/fileExists/deleteFile`，由 bootstrap 加载，用户声明 `File` 时跳过。`Path`/`Directory`、`open/Stream`、`Reader`/`Writer`、元数据、追加/字节 IO 与 Console 仍属后续工作。
 - 语言内建的 `readFile`/`writeFile`/`fileExists`/`deleteFile`/`timeMillis`/`sleepMillis` 是编译器前导提供的快捷 API；标准库接管后仍保持同名兼容。
 
@@ -1628,7 +1627,7 @@ interface Error {
 
 ### 7.16 实现与发布
 
-- 当前源码：`lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`，由 bootstrap 加载；`lib/standard/documentation.coo` 存在但未加载。
+- 当前源码：`lib/standard/annotations.coo`、`lib/standard/collection.coo`、`lib/standard/file.coo`、`lib/standard/io.coo`、`lib/standard/lambda.coo`、`lib/standard/mathematics.coo`、`lib/standard/random.coo`、`lib/standard/string.coo`、`lib/standard/time.coo` 与 `lib/standard/utility.coo`，由 bootstrap 加载；`lib/standard/documentation.coo` 存在但未加载。
 - `lib/utility/`、`lib/memory/`、`lib/collection/`、`lib/string/`、`lib/io/`、`lib/file/`、`lib/atomic/`、`lib/thread/`、`lib/reflection/`、`lib/time/`、`lib/mathematics/`、`lib/random/`、`lib/test/` 是设计目标目录，不是当前源码树。
 - 设计上公开层纯 Coo；平台相关部分在模块存在后于 `lib/*/internal/*.coo` 中用 `@Native` 声明。
 - `.coox` 缓存、`lib/*/tests/*.coo`、带版本的标准库 API 摘要与预编译发布物都是设计目标；当前 bootstrap 只加载上述两个文件。
@@ -2152,7 +2151,7 @@ coorc config list|get|set
 | `@Length(128)` 跨模块/跨包 ABI | ✅ | `.coox` writer/reader 保留函数、字段、参数、返回值和容器元素上的 `@Length/@Radix/@Power`；函数/字段/容器/Map round-trip 与同名不同 shape 重载均有测试（`abi128_modules`、`abi128_packages`、`abi128_coox`）。`@Native` 的 128 位签名报 `E2078`，因为没有可移植的 128 位 C ABI 类型。 |
 | `Result` / `Expect` | ✅ | 类型实参校验、独立类型、消费检查 |
 | 注解处理器、`line`、proxy、反射五层 | ✅/🚧 | `AnnotationProcessor.process` + `line`、proxy class/annotation/runtime、`@Invocation`、`Reflector` 已可用；完整 descriptor API/运行期反射仍推进 |
-| `.coox`、多模块链接、标准库 | 🚧 | 相对 import、工程目录、`.coox`、outline/hint 与容器可用；bootstrap 只加载 `annotations.coo`、`collection.coo`、`file.coo`、`lambda.coo`、`mathematics.coo`、`random.coo`、`string.coo`、`time.coo` 与 `utility.coo`，标准库其余设计尚不可 import |
+| `.coox`、多模块链接、标准库 | 🚧 | 相对 import、工程目录、`.coox`、outline/hint 与容器可用；bootstrap 只加载 `annotations.coo`、`collection.coo`、`file.coo`、`io.coo`、`lambda.coo`、`mathematics.coo`、`random.coo`、`string.coo`、`time.coo` 与 `utility.coo`，标准库其余设计尚不可 import |
 | 包管理器与镜像管理器 | ✅ | 清单、回溯解析、锁、vendor、file/HTTP 注册表、SHA-256、`[trust]` 校验和/HTTPS 策略、离线、镜像故障转移、pack/publish |
 | 跨平台工具链（Windows/macOS/Linux/FreeBSD） | ✅ | 宿主探测、argv spawn、UTF-8 路径、CMake preset；Linux/macOS 已用 g++ 验证 |
 | 生成程序的跨平台契约（wmain/UTF-8 控制台/平台内建） | ✅ | `coord_e2e_platform` 覆盖 OS/路径/文件/环境内建 |
@@ -2189,9 +2188,9 @@ coorc config list|get|set
 
 ### 11.3 长程目标与执行计划（M3）
 
-**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 354 项跨平台基线上，完成 M3 最小闭环。
+**目标**：在 descriptor 统一、包管理器、注解处理器层级、lambda/match/线程/同步/复制/安全等切片、静态定点（`fix`/`@Power`/`@Radix`/`@Length`）以及项目配置 native bridge 切片落地后的 356 项跨平台基线上，完成 M3 最小闭环。
 
-**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **354 项**，且均 **354/354 通过**；macOS 注册同一套 354 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
+**基线（2026-11-28）**：Windows 与 Linux（WSL Ubuntu 26.04，g++ 15.2）上 `ctest` 均注册 **356 项**，且均 **356/356 通过**；macOS 注册同一套 356 项，但本环境未运行。P0–P3、descriptor 统一、collection/test、相对 import、工程目录、`.coox` 读写、outline/hint、基础 proxy/reflection/ownership、`ProxyPolicy`、`@Constructure`/`@Destructure`、代码块保留、main 参数形式，以及跨平台 driver、包管理器/镜像管理器/注册表、静态定点（`fix`/`@Power`/`@Radix`/`@Length`，含有符号 128 位 raw）与目标注解转换、同形状复制已具备。
 
 **最终验收**：
 
