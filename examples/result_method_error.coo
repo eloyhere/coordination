@@ -1,0 +1,30 @@
+// Error propagation from a `@Result` method: `return error(...)` builds a
+// failure, and a discarded Result call inside another `@Result` body bubbles
+// the failure out (the lines after it never run). The caller forwards the
+// Result it received instead of wrapping it again.
+
+class Divider {
+public:
+    @Result<integer>
+    integer divide(integer a, integer b) {
+        if (b == 0) {
+            return error("division by zero");
+        }
+        return a / b;
+    }
+}
+
+@Result<integer>
+integer run() {
+    Divider divider;
+    print("before");
+    print(divider.divide(6, 2).unwrap());
+    divider.divide(1, 0);
+    print("after");
+    return 0;
+}
+
+@Result<integer>
+integer main() {
+    return run();
+}

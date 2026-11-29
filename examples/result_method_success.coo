@@ -1,0 +1,42 @@
+// `@Result`/`@Expect` on a class method has the same meaning as on a free
+// function: the call expression is the Result/Expect type, so `isOk()`,
+// `isErr()` and `unwrap()` resolve on the call, and a normal `return value;`
+// inside the method is wrapped as a success.
+
+class Calculator {
+public:
+    integer offset;
+
+    Calculator(integer offset) {
+        this.offset = offset;
+    }
+
+    @Result<integer>
+    integer add(integer value) {
+        return this.offset + value;
+    }
+
+    @Result<integer>
+    integer subtract(integer value) {
+        if (value > this.offset) {
+            return error("negative result");
+        }
+        return this.offset - value;
+    }
+
+    @Expect<integer>
+    integer doubled() {
+        return this.offset * 2;
+    }
+}
+
+@Result<integer>
+integer main() {
+    Calculator calculator = Calculator(40);
+    print(calculator.add(2).isOk());
+    print(calculator.add(2).unwrap());
+    print(calculator.subtract(10).unwrap());
+    print(calculator.subtract(100).isErr());
+    print(calculator.doubled().unwrap());
+    return 0;
+}

@@ -1,0 +1,22 @@
+// Negative: a method declares `@Result<integer>` but forwards a
+// `Result<string>`. Sema rejects the mismatched success type instead of
+// letting the C++ backend build an invalid `Result<integer>`.
+class Reader {
+public:
+    string path;
+
+    Reader(string path) {
+        this.path = path;
+    }
+
+    @Result<integer>
+    integer size() {
+        return readFile(this.path);
+    }
+}
+
+@Result<integer>
+integer main() {
+    Reader reader = Reader("coord_result_type_error_missing.txt");
+    return reader.size().unwrap();
+}

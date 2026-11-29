@@ -73,6 +73,11 @@ private:
   [[nodiscard]] std::string literal(const Value& value) const;
   [[nodiscard]] const Value* constant(const std::string& name) const;
   [[nodiscard]] bool isResultCall(const Expr* expr) const;
+  /// True when an expression's checked type is `Result<T>`/`Expect<T>`. Sema
+  /// records the wrapped type on every Result-producing call (free function,
+  /// method, builtin) and on Result-typed values, so `return expr;` in a
+  /// `@Result`/`@Expect` body can forward it instead of wrapping it again.
+  [[nodiscard]] bool isResultValue(const Expr* expr) const;
   [[nodiscard]] bool isErrorCall(const Expr* expr) const;
   [[nodiscard]] const Decl* proxyOwner(const Expr* base) const;
   [[nodiscard]] const Decl* proxyTrap(const Decl* owner,

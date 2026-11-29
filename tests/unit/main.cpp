@@ -1372,6 +1372,109 @@ integer main() {
   CHECK(errorOutside.countCode("E2052") >= 1);
 }
 
+void testResultMethodCodegen() {
+  Harness harness(R"(
+class Box {
+public:
+  integer seed;
+  Box(integer seed) { this.seed = seed; }
+
+  @Result<integer>
+  integer value() {
+    return this.seed;
+  }
+
+  @Expect<integer>
+  integer expected() {
+    return this.seed;
+  }
+}
+
+@Result<integer>
+integer forward() {
+  return writeFile("out.txt", "data");
+}
+
+@Result<integer>
+integer use() {
+  Box box = Box(1);
+  box.value();
+  return box.expected().unwrap();
+}
+)");
+  CHECK(!harness.diagnostics.hasErrors());
+  std::ostringstream output;
+  coord::CppEmitter emitter(*harness.module, {}, output);
+  emitter.emit();
+  const std::string generated = output.str();
+  // A Result/Expect method keeps the wrapped C++ return type, and a normal
+  // return inside the body is a success (never a plain value).
+  CHECK(generated.find("coord_rt::Result<std::int64_t> value()") !=
+        std::string::npos);
+  CHECK(generated.find("coord_rt::Expect<std::int64_t> expected()") !=
+        std::string::npos);
+  CHECK(generated.find("return coord_rt::Result<std::int64_t>::success(") !=
+        std::string::npos);
+  // Forwarding a Result expression returns it directly; a second success(...)
+  // wrapper is the broken lowering this test pins down.
+  CHECK(generated.find("return coord_rt::writeFile(") != std::string::npos);
+  CHECK(generated.find("success(coord_rt::writeFile") == std::string::npos);
+  // A discarded Result method call bubbles out of a @Result body.
+  CHECK(generated.find("if (!__result0.ok) { return __result0; }") !=
+        std::string::npos);
+
+  Harness mismatch(R"(
+class Reader {
+public:
+  @Result<integer>
+  integer size() {
+    return readFile("p");
+  }
+}
+)");
+  CHECK(mismatch.countCode("E2005") >= 1);
+
+  Harness unhandled(R"(
+class Loader {
+public:
+  @Result<string>
+  string value() { return "x"; }
+}
+integer main() {
+  Loader loader;
+  print(loader.value());
+  return 0;
+}
+)");
+  CHECK(unhandled.countCode("E2050") >= 1);
+
+  Harness discarded(R"(
+class Loader {
+public:
+  @Expect<string>
+  string value() { return "x"; }
+}
+@Result<integer>
+integer main() {
+  Loader loader;
+  loader.value();
+  return 0;
+}
+)");
+  CHECK(discarded.countCode("E2055") >= 1);
+
+  // A discarded Result bubbles, so a mismatched success type must be rejected
+  // instead of lowering to an invalid `return` in generated C++.
+  Harness discardedMismatch(R"(
+@Result<integer>
+integer main() {
+  readFile("p");
+  return 0;
+}
+)");
+  CHECK(discardedMismatch.countCode("E2005") >= 1);
+}
+
 void testOutlineAndHints() {
   Harness harness(R"(
 @Target(method)
@@ -4788,6 +4891,7 @@ int main() {
   testOptionalNull();
   testConversionConstructors();
   testResultCodegen();
+  testResultMethodCodegen();
   testOutlineAndHints();
   testSignednessAnnotations();
   testLengthAnnotations();

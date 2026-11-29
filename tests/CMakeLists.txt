@@ -214,6 +214,54 @@ add_test(NAME coord_e2e_expect_unwrap
     -DEXPECTED=7
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
 
+# --- Result/Expect on class methods -----------------------------------------
+# A method-level `@Result`/`@Expect` behaves like the free-function form: the
+# call site sees the Result/Expect type (`isOk`/`isErr`/`unwrap` resolve), a
+# normal `return value;` is a success, `return error(...)` and a discarded
+# Result call bubble out, and `return someResultExpr;` forwards that Result
+# directly (including the builtin `readFile`) instead of wrapping it again.
+add_test(NAME coord_e2e_result_method_success
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/result_method_success.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_result_method_success
+    -DEXPECTED="true|42|30|true|80"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_result_method_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/result_method_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_result_method_error
+    -DEXPECTED="before|3"
+    -DEXPECTED_EXIT=1
+    "-DEXPECT_STDERR=division by zero"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_result_method_forward
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/result_method_forward.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_result_method_forward
+    -DEXPECTED="true|forwarded|forwarded|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_result_method_type_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/result_method_type_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_result_method_type_error
+    "-DEXPECT_SUBSTRING=cannot return"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_result_method_unhandled_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/result_method_unhandled_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_result_method_unhandled_error
+    -DEXPECT_SUBSTRING=E2050
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_if_let
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

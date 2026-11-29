@@ -1,0 +1,18 @@
+// Negative: a `@Result` method cannot be called from a plain function without
+// handling the error, exactly like a `@Result` free function. `main` is not a
+// `@Result` function here, so the call is rejected even though it immediately
+// unwraps the result.
+
+class Loader {
+public:
+    @Result<string>
+    string value() {
+        return "loaded";
+    }
+}
+
+integer main() {
+    Loader loader;
+    print(loader.value().unwrap());
+    return 0;
+}

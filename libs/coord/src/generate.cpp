@@ -5203,6 +5203,10 @@ void CppEmitter::emitClass(const Decl& decl) {
         depth_ = 2;
         const Decl* previousCallable = currentCallable_;
         currentCallable_ = member.get();
+        const bool previousResult = currentResult_;
+        const std::string previousReturnType = currentReturnType_;
+        currentResult_ = member->isResult || member->isExpect;
+        currentReturnType_ = typeToString(member->type.get());
         locals_.clear();
         locals_.emplace_back();
         for (const Param& param : member->params) {
@@ -5247,6 +5251,8 @@ void CppEmitter::emitClass(const Decl& decl) {
           }
         }
         emitBlock(member->body.get());
+        currentResult_ = previousResult;
+        currentReturnType_ = previousReturnType;
         currentCallable_ = previousCallable;
         locals_.pop_back();
         depth_ = 1;
@@ -5380,12 +5386,18 @@ void CppEmitter::emitEnum(const Decl& decl) {
       depth_ = 2;
       const Decl* previousCallable = currentCallable_;
       currentCallable_ = member.get();
+      const bool previousResult = currentResult_;
+      const std::string previousReturnType = currentReturnType_;
+      currentResult_ = member->isResult || member->isExpect;
+      currentReturnType_ = typeToString(member->type.get());
       locals_.clear();
       locals_.emplace_back();
       for (const Param& param : member->params) {
         locals_.back().insert(param.name);
       }
       emitBlock(member->body.get());
+      currentResult_ = previousResult;
+      currentReturnType_ = previousReturnType;
       currentCallable_ = previousCallable;
       locals_.pop_back();
       depth_ = 1;
@@ -5432,11 +5444,17 @@ void CppEmitter::emitInterface(const Decl& decl) {
     if (member->body) {
       out_ << " {\n";
       depth_ = 2;
+      const bool previousResult = currentResult_;
+      const std::string previousReturnType = currentReturnType_;
+      currentResult_ = member->isResult || member->isExpect;
+      currentReturnType_ = typeToString(member->type.get());
       locals_.emplace_back();
       for (const Param& param : member->params) {
         locals_.back().insert(param.name);
       }
       emitBlock(member->body.get());
+      currentResult_ = previousResult;
+      currentReturnType_ = previousReturnType;
       locals_.pop_back();
       depth_ = 1;
       indent();
@@ -6378,7 +6396,7 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
              << escapeString(stmt->expr->args[0]->stringValue) << "\"\n";
         return;
       }
-      if (currentResult_ && isResultCall(stmt->expr.get())) {
+      if (currentResult_ && isResultValue(stmt->expr.get())) {
         const std::string temporary =
             "__result" + std::to_string(tempCounter_++);
         indent();
@@ -6654,7 +6672,7 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
                << ">::failure(";
           emitExpr(stmt->expr->args[0].get());
           out_ << ')';
-        } else if (currentResult_ && !isResultCall(stmt->expr.get())) {
+        } else if (currentResult_ && !isResultValue(stmt->expr.get())) {
           out_ << "coord_rt::Result<" << currentReturnType_
                << ">::success(";
           emitExpr(stmt->expr.get());
@@ -6708,6 +6726,17 @@ bool CppEmitter::isResultCall(const Expr* expr) const {
     return decl->isResult || decl->isExpect;
   }
   return false;
+}
+
+bool CppEmitter::isResultValue(const Expr* expr) const {
+  if (expr != nullptr && expr->resolvedType != nullptr &&
+      (expr->resolvedType->kind == TypeKind::Result ||
+       expr->resolvedType->kind == TypeKind::Expect)) {
+    return true;
+  }
+  // Keep the declaration-based fallback: a free-function call is a Result call
+  // even if a future front end leaves resolvedType unset.
+  return isResultCall(expr);
 }
 
 bool CppEmitter::isErrorCall(const Expr* expr) const {

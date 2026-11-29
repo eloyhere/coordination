@@ -1,0 +1,38 @@
+// Result forwarding: `return someResultExpr;` inside a `@Result` body returns
+// that Result directly instead of wrapping it in another `success(...)`. This
+// is what lets a method hand back the builtin `readFile` Result without losing
+// the failure: `readFile` is a compiler builtin, not a declared function.
+
+@Result<string>
+string forwardRead(string path) {
+    return readFile(path);
+}
+
+class Store {
+public:
+    string path;
+
+    Store(string path) {
+        this.path = path;
+    }
+
+    @Result<string>
+    string readAll() {
+        return forwardRead(this.path);
+    }
+}
+
+@Result<integer>
+integer main() {
+    Store store = Store("coord_result_forward.txt");
+    writeFile(store.path, "forwarded").unwrap();
+    print(store.readAll().isOk());
+    print(store.readAll().unwrap());
+    print(forwardRead(store.path).unwrap());
+
+    // A missing file keeps its failure instead of aborting: the method forwards
+    // the builtin Result, so the caller can inspect it.
+    Store missing = Store("coord_result_forward_missing.txt");
+    print(missing.readAll().isErr());
+    return 0;
+}

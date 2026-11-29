@@ -8824,8 +8824,30 @@ Type* Checker::checkCall(Expr* expr) {
         expr->proxyCallTrap = method->decl->proxyCallTrap;
       }
     }
-    expr->resolvedType = method->returnType;
-    return method->returnType;
+    // A method-level `@Result`/`@Expect` behaves exactly like the free-function
+    // form: the call expression is the Result/Expect type (so `isOk`, `unwrap`
+    // and `expect` resolve here), and calling it from a plain function must be
+    // explicit instead of silently discarding the error.
+    if (method->decl != nullptr &&
+        (method->decl->isResult || method->decl->isExpect) &&
+        currentFunction_ != nullptr && !currentFunction_->isResult &&
+        !currentFunction_->isExpect) {
+      diagnostics_.error(
+          expr->span, "E2050",
+          "@Result/@Expect method '" + method->name +
+              "' must be called from a @Result/@Expect function or handled "
+              "explicitly");
+    }
+    Type* callType = method->returnType;
+    if (method->decl != nullptr) {
+      if (method->decl->isExpect) {
+        callType = makeResultType(callType, true);
+      } else if (method->decl->isResult) {
+        callType = makeResultType(callType, false);
+      }
+    }
+    expr->resolvedType = callType;
+    return callType;
   }
 
   // A directly called generic lambda infers its type arguments from the
@@ -9990,6 +10012,30 @@ void Checker::checkStmt(Stmt* stmt) {
           diagnostics_.error(stmt->span, "E2055",
                              "@Expect result must be consumed");
         }
+      }
+      // A method-level @Expect follows the same discard rule; the check above
+      // only names free functions.
+      if (type != nullptr && type->kind == TypeKind::Expect &&
+          stmt->expr->kind == ExprKind::Call &&
+          stmt->expr->lhs != nullptr &&
+          stmt->expr->lhs->kind == ExprKind::Member) {
+        diagnostics_.error(stmt->span, "E2055",
+                           "@Expect result must be consumed");
+      }
+      // A discarded Result call is lowered as an early return of that Result,
+      // so its success type must match the enclosing declaration. Without this
+      // check the mismatch would only surface as invalid C++.
+      if (type != nullptr && type->kind == TypeKind::Result &&
+          currentFunction_ != nullptr &&
+          (currentFunction_->isResult || currentFunction_->isExpect) &&
+          (currentReturnType_ == nullptr ||
+           !isSubtype(type->pointee, currentReturnType_))) {
+        diagnostics_.error(
+            stmt->span, "E2005",
+            "cannot discard '" + type->name + "' in a function returning '" +
+                (currentReturnType_ != nullptr ? currentReturnType_->name
+                                               : std::string("void")) +
+                "'");
       }
       return;
     }
