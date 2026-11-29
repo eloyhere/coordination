@@ -9,6 +9,13 @@ cmake_minimum_required(VERSION 3.20)
 
 project(coord LANGUAGES CXX)
 
+if(MSVC)
+  # Debug builds otherwise share one PDB across parallel cl.exe processes,
+  # which fails with C1041 on incremental/parallel builds. Embedded /Z7 debug
+  # info keeps parallel compilation reliable and still supports debugging.
+  add_compile_options(/Z7)
+endif()
+
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
