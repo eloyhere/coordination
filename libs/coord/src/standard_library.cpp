@@ -59,4 +59,8 @@ std::string standardLambdaSource(std::string* error) {
   return readStandardFile("lambda.coo", error);
 }
 
+std::string standardRandomSource(std::string* error) {
+  return readStandardFile("random.coo", error);
+}
+
 }  // namespace coord

@@ -1,0 +1,7 @@
+// A non-positive nextInt bound is a runtime assertion failure. The harness only
+// checks that the program aborts and prints the standard assertion message.
+integer main() {
+    SplitMix64 rng = SplitMix64(1);
+    print(rng.nextInt(0));
+    return 0;
+}

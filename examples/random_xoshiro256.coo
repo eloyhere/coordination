@@ -1,0 +1,38 @@
+// xoshiro256** known-answer vector, seeded by SplitMix64 with seed 1 exactly as
+// the reference implementation does. The test also checks same-seed replay,
+// nextInt and nextFloat bounds.
+integer main() {
+    Xoshiro256 rng = Xoshiro256(1);
+    @Unsigned @Length(64) integer first = rng.nextU64();
+    @Unsigned @Length(64) integer second = rng.nextU64();
+    @Unsigned @Length(64) integer third = rng.nextU64();
+    @Unsigned @Length(64) integer fourth = rng.nextU64();
+    @Unsigned @Length(64) integer fifth = rng.nextU64();
+    print(first);
+    print(second);
+    print(third);
+    print(fourth);
+    print(fifth);
+
+    // Same seed, same five outputs.
+    Xoshiro256 replay = Xoshiro256(1);
+    print(replay.nextU64() == first);
+    print(replay.nextU64() == second);
+    print(replay.nextU64() == third);
+    print(replay.nextU64() == fourth);
+    print(replay.nextU64() == fifth);
+
+    // Bounds and float range after five draws.
+    print(rng.nextInt(100));
+    print(rng.nextInt(1));
+    float unit = rng.nextFloat();
+    print(unit >= 0.0);
+    print(unit < 1.0);
+
+    UniformInt bucket = UniformInt(-3, 3);
+    Xoshiro256 pick = Xoshiro256(9);
+    print(bucket.next(pick));
+    print(bucket.next(pick));
+    print(bucket.next(pick));
+    return 0;
+}

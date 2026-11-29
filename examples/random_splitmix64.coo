@@ -1,0 +1,56 @@
+// SplitMix64 known-answer vector and deterministic seeding.
+//
+// Splitting the engine into the standard 64-bit modular steps keeps the
+// published seed-0 vector reproducible: 0xE220A8397B1DCDAF, 0x6E789E6AA1B965F4,
+// 0x06C45D188009454F, 0xF88BB8A8724C81EC, 0x1B39896A51A8749B.
+integer main() {
+    SplitMix64 rng = SplitMix64(0);
+    print(rng.nextU64());
+    print(rng.nextU64());
+    print(rng.nextU64());
+    print(rng.nextU64());
+    print(rng.nextU64());
+
+    // A second engine with the same seed replays the same sequence.
+    SplitMix64 replay = SplitMix64(0);
+    print(replay.nextU64());
+    print(replay.nextU64());
+    print(replay.nextU64());
+    print(replay.nextU64());
+    print(replay.nextU64());
+
+    // A different seed takes a different path.
+    SplitMix64 other = SplitMix64(1);
+    print(other.nextU64());
+
+    // Bound 1 always yields 0; larger bounds stay below the bound.
+    SplitMix64 ints = SplitMix64(7);
+    print(ints.nextInt(1));
+    print(ints.nextInt(2));
+    print(ints.nextInt(10));
+    print(ints.nextInt(1000));
+    print(ints.nextInt(9223372036854775806));
+
+    // UniformInt forwards to Random.nextInt and covers [minimum, maximum].
+    UniformInt dice = UniformInt(1, 6);
+    SplitMix64 pick = SplitMix64(123);
+    print(dice.next(pick));
+    print(dice.next(pick));
+    print(dice.next(pick));
+    print(dice.next(pick));
+
+    // UniformFloat is half-open and moves with the same engine.
+    UniformFloat span = UniformFloat(2.0, 3.0);
+    float inRange = span.next(pick);
+    print(inRange >= 2.0);
+    print(inRange < 3.0);
+
+    // nextFloat is in [0, 1) and reproducible from a fixed seed.
+    SplitMix64 floats = SplitMix64(0);
+    float unit = floats.nextFloat();
+    print(unit >= 0.0);
+    print(unit < 1.0);
+    SplitMix64 floatsAgain = SplitMix64(0);
+    print(floatsAgain.nextFloat() == unit);
+    return 0;
+}

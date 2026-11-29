@@ -21,4 +21,10 @@ namespace coord {
 /// BiFunction, Action and ElseAction, all declared with abstract `operator()`.
 [[nodiscard]] std::string standardLambdaSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard pseudo-random library
+/// (`lib/standard/random.coo`): Random, SplitMix64, Xoshiro256, UniformInt and
+/// UniformFloat. Declarations are skipped by the driver when the user module
+/// already declares one of those names.
+[[nodiscard]] std::string standardRandomSource(std::string* error = nullptr);
+
 }  // namespace coord

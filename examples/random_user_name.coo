@@ -1,0 +1,20 @@
+// A user top-level name wins over the optional standard module: the driver
+// skips random.coo entirely instead of redeclaring or shadowing `Random`.
+class Random {
+public:
+    integer value;
+
+    Random(integer value) {
+        this.value = value;
+    }
+
+    integer next() {
+        return this.value;
+    }
+}
+
+integer main() {
+    Random local = Random(7);
+    print(local.next());
+    return 0;
+}

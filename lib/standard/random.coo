@@ -1,0 +1,211 @@
+// Standard pseudo-random generation.
+//
+// `SplitMix64` and `Xoshiro256` are deterministic engines: constructing one
+// with a seed and making the same calls always yields the same values. Nothing
+// is seeded automatically and there is no native/FFI dependency, so tests can
+// fix a seed and reproduce a run exactly.
+//
+// 64-bit modular arithmetic is written with 32-bit limbs. Ordinary integer
+// `+`/`*` are checked and abort on wraparound, while SplitMix64 and
+// xoshiro256** are defined modulo 2^64. `randomAdd64`/`randomMul64` compute the
+// low 64 bits without overflowing, and `randomRotl7`/`randomRotl45` mask the
+// bits that a checked left shift would otherwise reject.
+//
+// Parameters are plain `integer` because parameter storage does not carry
+// @Unsigned; the unsigned locals restore the intended bit pattern.
+//
+// Interface:
+//   Random.nextU64()       raw 64-bit unsigned value
+//   Random.nextInt(bound)  unbiased value in [0, bound) for bound > 0
+//   Random.nextFloat()     value in [0, 1)
+// `nextInt` asserts `bound > 0`; a non-positive bound aborts at runtime with
+// the standard assertion failure message.
+
+interface Random {
+    @Unsigned @Length(64)
+    integer nextU64();
+    integer nextInt(integer bound);
+    float nextFloat();
+}
+
+@Unsigned @Length(64) integer randomAdd64(integer aValue, integer bValue) {
+    @Unsigned @Length(64) integer a = aValue;
+    @Unsigned @Length(64) integer b = bValue;
+    @Unsigned @Length(64) integer mask = 4294967295;
+    @Unsigned @Length(64) integer low = (a & mask) + (b & mask);
+    @Unsigned @Length(64) integer carry = low >> 32;
+    low = low & mask;
+    @Unsigned @Length(64) integer high =
+        ((a >> 32) & mask) + ((b >> 32) & mask) + carry;
+    high = high & mask;
+    return (high << 32) | low;
+}
+
+@Unsigned @Length(64) integer randomMul64(integer aValue, integer bValue) {
+    @Unsigned @Length(64) integer a = aValue;
+    @Unsigned @Length(64) integer b = bValue;
+    @Unsigned @Length(64) integer mask = 4294967295;
+    @Unsigned @Length(64) integer a0 = a & mask;
+    @Unsigned @Length(64) integer a1 = (a >> 32) & mask;
+    @Unsigned @Length(64) integer b0 = b & mask;
+    @Unsigned @Length(64) integer b1 = (b >> 32) & mask;
+    @Unsigned @Length(64) integer lowProduct = a0 * b0;
+    @Unsigned @Length(64) integer low = lowProduct & mask;
+    @Unsigned @Length(64) integer carry = lowProduct >> 32;
+    // Only bits 32..63 matter: the a1*b1 term is a multiple of 2^64.
+    @Unsigned @Length(64) integer cross =
+        (a0 * b1 & mask) + (a1 * b0 & mask) + carry;
+    @Unsigned @Length(64) integer high = cross & mask;
+    return (high << 32) | low;
+}
+
+@Unsigned @Length(64) integer randomRotl7(integer valueArg) {
+    @Unsigned @Length(64) integer value = valueArg;
+    @Unsigned @Length(64) integer mask = 144115188075855871;
+    return ((value & mask) << 7) | (value >> 57);
+}
+
+@Unsigned @Length(64) integer randomRotl45(integer valueArg) {
+    @Unsigned @Length(64) integer value = valueArg;
+    @Unsigned @Length(64) integer mask = 524287;
+    return ((value & mask) << 45) | (value >> 19);
+}
+
+integer randomNextInt(Random& source, integer bound) {
+    assert(bound > 0);
+    @Unsigned @Length(64) integer range = bound;
+    // 2^64 mod range, computed as (max % range + 1) % range so that the
+    // addition itself cannot overflow. Values below the threshold are the
+    // incomplete final block and are rejected (unbiased rejection sampling).
+    @Unsigned @Length(64) integer threshold =
+        ((18446744073709551615 % range) + 1) % range;
+    boolean accepted = false;
+    @Unsigned @Length(64) integer result = 0;
+    while (!accepted) {
+        @Unsigned @Length(64) integer value = source.nextU64();
+        if (value >= threshold) {
+            result = value % range;
+            accepted = true;
+        }
+    }
+    return result;
+}
+
+float randomNextFloat(Random& source) {
+    // Use the top 53 bits, the double mantissa width, so every integer in
+    // [0, 2^53) converts exactly and the product stays in [0, 1).
+    @Unsigned @Length(64) integer bits = source.nextU64() >> 11;
+    float value = bits;
+    return value * 0.00000000000000011102230246251565404236316680908203125;
+}
+
+class SplitMix64 implements Random {
+public:
+    @Unsigned @Length(64) integer state;
+
+    SplitMix64(@Unsigned @Length(64) integer seed) {
+        this.state = seed;
+    }
+
+    @Unsigned @Length(64)
+    override integer nextU64() {
+        this.state = randomAdd64(this.state, 11400714819323198485);
+        @Unsigned @Length(64) integer z = this.state;
+        z = randomMul64(z ^ (z >> 30), 13787848793156543929);
+        z = randomMul64(z ^ (z >> 27), 10723151780598845931);
+        return z ^ (z >> 31);
+    }
+
+    override integer nextInt(integer bound) {
+        return randomNextInt(this, bound);
+    }
+
+    override float nextFloat() {
+        return randomNextFloat(this);
+    }
+}
+
+// xoshiro256** (Blackman/Vigna), seeded by SplitMix64 as recommended by the
+// reference implementation.
+class Xoshiro256 implements Random {
+public:
+    @Unsigned @Length(64) integer s0;
+    @Unsigned @Length(64) integer s1;
+    @Unsigned @Length(64) integer s2;
+    @Unsigned @Length(64) integer s3;
+
+    Xoshiro256(@Unsigned @Length(64) integer seed) {
+        SplitMix64 seeder = SplitMix64(seed);
+        this.s0 = seeder.nextU64();
+        this.s1 = seeder.nextU64();
+        this.s2 = seeder.nextU64();
+        this.s3 = seeder.nextU64();
+    }
+
+    @Unsigned @Length(64)
+    override integer nextU64() {
+        @Unsigned @Length(64) integer five = 5;
+        @Unsigned @Length(64) integer nine = 9;
+        @Unsigned @Length(64) integer mask47 = 140737488355327;
+        @Unsigned @Length(64) integer result =
+            randomMul64(randomRotl7(randomMul64(this.s1, five)), nine);
+        @Unsigned @Length(64) integer t = (this.s1 & mask47) << 17;
+        this.s2 = this.s2 ^ this.s0;
+        this.s3 = this.s3 ^ this.s1;
+        this.s1 = this.s1 ^ this.s2;
+        this.s0 = this.s0 ^ this.s3;
+        this.s2 = this.s2 ^ t;
+        this.s3 = randomRotl45(this.s3);
+        return result;
+    }
+
+    override integer nextInt(integer bound) {
+        return randomNextInt(this, bound);
+    }
+
+    override float nextFloat() {
+        return randomNextFloat(this);
+    }
+}
+
+class UniformInt {
+public:
+    integer minimum;
+    integer maximum;
+
+    UniformInt(integer minimum, integer maximum) {
+        assert(minimum <= maximum);
+        this.minimum = minimum;
+        this.maximum = maximum;
+    }
+
+    // Uniform value in [minimum, maximum]. The span (maximum - minimum + 1)
+    // must fit a signed 64-bit integer; a wider span aborts on overflow.
+    integer next(Random& source) {
+        integer span = this.maximum - this.minimum + 1;
+        return this.minimum + source.nextInt(span);
+    }
+}
+
+class UniformFloat {
+public:
+    float minimum;
+    float maximum;
+
+    UniformFloat(float minimum, float maximum) {
+        assert(minimum < maximum);
+        this.minimum = minimum;
+        this.maximum = maximum;
+    }
+
+    // Uniform value in [minimum, maximum); the final clamp only compensates
+    // for a floating-point rounding that reaches `maximum`.
+    float next(Random& source) {
+        float value = this.minimum +
+            (this.maximum - this.minimum) * source.nextFloat();
+        if (value >= this.maximum) {
+            value = this.minimum;
+        }
+        return value;
+    }
+}

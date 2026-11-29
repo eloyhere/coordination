@@ -823,10 +823,17 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
 
   // Standard-library declarations are ordinary Coo sources loaded from
   // lib/standard: annotations.coo (meta-annotations and helpers), lambda.coo
-  // (callable interfaces with abstract operator()) and utility.coo (the stable
-  // utility entry point). Only the meta-annotations are special in C++.
+  // (callable interfaces with abstract operator()), utility.coo (the stable
+  // utility entry point) and random.coo (deterministic pseudo-random engines).
+  // Only the meta-annotations are special in C++.
+  //
+  // A user module keeps its own top-level names: when one of its declarations
+  // collides with a name in an optional standard module, that whole module is
+  // skipped so the standard source never shadows or redeclares user code.
   const auto loadStandardModule = [&](const std::string& displayName,
-                                      const std::string& source) -> bool {
+                                      const std::string& source,
+                                      const std::set<std::string>* userNames)
+      -> bool {
     if (source.empty()) {
       return false;
     }
@@ -837,6 +844,13 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
     if (diagnostics.hasErrors()) {
       return false;
     }
+    if (userNames != nullptr) {
+      for (const auto& decl : imported->decls) {
+        if (userNames->count(decl->name) != 0) {
+          return true;
+        }
+      }
+    }
     for (auto& decl : imported->decls) {
       decl->isStandard = true;
     }
@@ -846,14 +860,22 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
     return true;
   };
 
+  std::set<std::string> userDeclarationNames;
+  for (const auto& decl : module->decls) {
+    userDeclarationNames.insert(decl->name);
+  }
+
   std::string standardError;
   const std::string annotationSource =
       standardAnnotationsSource(&standardError);
   const std::string lambdaSource = standardLambdaSource(&standardError);
   const std::string utilitySource = standardUtilitySource(&standardError);
-  if (!loadStandardModule("<standard-annotations>", annotationSource) ||
-      !loadStandardModule("<standard-lambda>", lambdaSource) ||
-      !loadStandardModule("<standard-utility>", utilitySource)) {
+  const std::string randomSource = standardRandomSource(&standardError);
+  if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
+      !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
+      !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
+      !loadStandardModule("<standard-random>", randomSource,
+                          &userDeclarationNames)) {
     if (standardError.empty()) {
       standardError = "cannot read the standard library";
     }

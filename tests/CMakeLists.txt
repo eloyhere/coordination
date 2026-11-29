@@ -2509,3 +2509,42 @@ add_test(NAME coord_e2e_transaction_nested_error
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_transaction_nested_error
     -DEXPECT_SUBSTRING=E2121
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+# --- Standard library: random ------------------------------------------------
+# random.coo is part of the bootstrap, so these sources use Random, SplitMix64,
+# Xoshiro256, UniformInt and UniformFloat without an import. SplitMix64 is pinned
+# to the published seed-0 vector, Xoshiro256 to the reference splitmix-seeded
+# stream, and both replay identically from the same seed.
+add_test(NAME coord_e2e_random_splitmix64
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/random_splitmix64.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_random_splitmix64
+    -DEXPECTED="16294208416658607535|7960286522194355700|487617019471545679|17909611376780542444|1961750202426094747|16294208416658607535|7960286522194355700|487617019471545679|17909611376780542444|1961750202426094747|10451216379200822465|0|0|6|203|8346079845500723674|2|1|5|2|true|true|true|true|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_random_xoshiro256
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/random_xoshiro256.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_random_xoshiro256
+    -DEXPECTED="12966619160104079557|9600361134598540522|10590380919521690900|7218738570589545383|12860671823995680371|true|true|true|true|true|62|0|true|true|2|-3|-1"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_random_bound_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/random_bound_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_random_bound_error
+    -DEXPECT_STDERR=assertion failed
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/runtime_fail.cmake)
+
+# A user declaration of a standard random name wins: the driver skips the whole
+# optional module instead of redeclaring or shadowing it.
+add_test(NAME coord_e2e_random_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/random_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_random_user_name
+    -DEXPECTED=7
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
