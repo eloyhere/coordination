@@ -1289,19 +1289,19 @@ The front end does not depend on package management; scanners do not depend on t
 
 ### 6.6 Test Status
 
-`ctest` registers **309 tests** (1 unit test plus 308 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
+`ctest` registers **316 tests** (1 unit test plus 315 e2e) on every platform; `tests/CMakeLists.txt` no longer wraps the suite in a compiler guard. The suite is cross-platform by construction: `coorc` drives the host C++ compiler chosen by the driver (MSVC on Windows, `c++`/g++ on POSIX), the generated programs are portable C++20, and the harness normalizes the executable suffix, CRLF output and `file://` spellings instead of skipping tests. No e2e test is Windows-only or POSIX-only at present; a future OS-bound test must carry its own commented `if(WIN32)`/`if(UNIX)` guard.
 
 | OS | CTest registered | Passed | Notes |
 | --- | --- | --- | --- |
-| Windows x64 (MSVC 19.52 / VS 2022) | 309 | 309 | clean `out/build/coord-tests` build |
-| Linux (WSL Ubuntu 26.04, g++ 15.2) | 309 | 309 | full suite, `ctest -j 8` |
-| macOS | 309 expected | not run | same registration; no macOS host in this environment |
+| Windows x64 (MSVC 19.52 / VS 2022) | 316 | 316 | clean `out/build/coord-tests` build |
+| Linux (WSL Ubuntu 26.04, g++ 15.2) | 316 | 316 | full suite, `ctest -j 8` |
+| macOS | 316 expected | not run | same registration; no macOS host in this environment |
 
 The unit test covers lexing/parsing, Scope/RAII, compile-time evaluation, codegen, Optional/ownership, proxy/reflection, fix, lambda/match, threads/synchronization/copy, annotation processors, package graph, outline/hint and `@Test`. The e2e suite covers examples and fixtures: compile/run, negative cases, determinism/incremental builds, package manager/mirror/registry, annotation processors, Optional/`@Constructure`/`@Destructure`, block retention, fix/radix, lambda/match, function values, thread/mutex/atomic/lock, copy, Safe/Unsafe and the native bridge. The complete list is in [`tests/CMakeLists.txt`](tests/CMakeLists.txt). `coord_e2e_packages` needs neither a host C++ compiler nor network; `coord_e2e_packages_build` requires a working host C++ toolchain.
 
 ## 7 Standard Library Design
 
-> This section is the standard-library **design target**, not a complete implementation inventory. The current compiler bootstrap loads only `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo` and `lib/standard/utility.coo` (`libs/coord/src/driver.cpp:825-853`); the other modules below are design drafts and are not importable yet. Where this section conflicts with the implementation, the implementation wins and this section is corrected.
+> This section is the standard-library **design target**, not a complete implementation inventory. The current compiler bootstrap loads only `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo`, `lib/standard/time.coo` and `lib/standard/utility.coo` (`libs/coord/src/driver.cpp:825-853`); the other modules below are design drafts and are not importable yet. Where this section conflicts with the implementation, the implementation wins and this section is corrected.
 
 ### 7.1 Goals and Constraints
 
@@ -1340,7 +1340,7 @@ import collection as c;     // qualified: c.Array<T>
 import string;              // string extensions and StringBuilder
 ```
 
-This map is the design target. Only `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo` and `lib/standard/utility.coo` are currently loaded; `import collection;`, `import file;` and similar imports are not available until those modules exist and are added to the bootstrap. A module may span files internally, but `import collection;` is intended to see the module's exported set.
+This map is the design target. Only `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo`, `lib/standard/time.coo` and `lib/standard/utility.coo` are currently loaded; `import collection;`, `import file;` and similar imports are not available until those modules exist and are added to the bootstrap. A module may span files internally, but `import collection;` is intended to see the module's exported set.
 
 ### 7.3 Prelude and Naming
 
@@ -1580,7 +1580,7 @@ channel.close();
 
 ### 7.11 Time, Mathematics, Random (time / mathematics / random)
 
-- `Instant` (monotonic time point), `Duration` (nanoseconds), `Clock` (system/monotonic).
+- `time` (**partially implemented**): `Duration` in `lib/standard/time.coo` uses signed 64-bit nanoseconds with checked `seconds/millis/micros` factories, `toNanos/toMillis/toSeconds`, `plus/minus/multiplied/divided`, `absolute`, `isNegative/isZero` and `compareTo`; overflow and divide-by-zero are checked. `Instant`/`Clock` require a system-clock boundary and are not implemented yet (no fake time source). The module is bootstrap-loaded and skipped entirely if the user declares a top-level `Duration`.
 - `mathematics`: `Vector2/3/4`, `Matrix`, `Sqrt`, `Sin`, `Cos`, `Pow`, etc.; types use PascalCase.
 - `random` (**implemented**): `Random` interface (`nextU64/nextInt/nextFloat`) with deterministic `SplitMix64` and xoshiro256** implementations; `UniformInt`/`UniformFloat` distributions; explicit seed, no automatic seeding. The module `lib/standard/random.coo` is loaded by the bootstrap; if the user module declares any of its top-level names, the whole standard random module is skipped rather than overriding the user. There is no separate `import random;` in the current bootstrap.
 - Time and randomness never participate in compile-time evaluation (IO/time/randomness are forbidden there).
@@ -1663,7 +1663,7 @@ interface Error {
 
 ### 7.16 Implementation and Release
 
-- Current sources: `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo` and `lib/standard/utility.coo`, loaded by the bootstrap. `lib/standard/documentation.coo` exists but is not loaded.
+- Current sources: `lib/standard/annotations.coo`, `lib/standard/lambda.coo`, `lib/standard/random.coo`, `lib/standard/time.coo` and `lib/standard/utility.coo`, loaded by the bootstrap. `lib/standard/documentation.coo` exists but is not loaded.
 - The `lib/utility/`, `lib/memory/`, `lib/collection/`, `lib/string/`, `lib/io/`, `lib/file/`, `lib/atomic/`, `lib/thread/`, `lib/reflection/`, `lib/time/`, `lib/mathematics/`, `lib/random/` and `lib/test/` layout is the design target, not a current source tree.
 - The design assumes public layers are pure Coo; platform-specific pieces declare `@Native` in `lib/*/internal/*.coo` once those modules exist.
 - `.coox` caching, library tests in `lib/*/tests/*.coo`, versioned public API digests and precompiled release artifacts are design targets; the current bootstrap only loads the two sources above.
@@ -2187,7 +2187,7 @@ Diagnostic format: `path:line:col: error[E2030]: message`, followed by the sourc
 | `@Length(128)` cross-module/package ABI | ✅ | `.coox` writer/reader preserve `@Length/@Radix/@Power` on functions, fields, parameters, returns and container elements; function/field/container/Map round-trips and same-name different-shape overloads are tested (`abi128_modules`, `abi128_packages`, `abi128_coox`). Native 128-bit signatures are rejected (`E2078`) because there is no portable 128-bit C ABI type. |
 | `Result` / `Expect` | ✅ | Type-argument validation, distinct type, consumption checks |
 | Annotation processors, `line`, proxy, five reflection layers | ✅/🚧 | `AnnotationProcessor.process` + `line`, proxy class/annotation/runtime, `@Invocation`, `Reflector` work; full descriptor/runtime reflection continues |
-| `.coox`, multi-module linking, standard library | 🚧 | Relative imports, project dirs, `.coox`, outline/hint and containers work; only `annotations.coo`, `lambda.coo`, `random.coo` and `utility.coo` are loaded by the bootstrap, while the rest of the standard-library design is not importable yet |
+| `.coox`, multi-module linking, standard library | 🚧 | Relative imports, project dirs, `.coox`, outline/hint and containers work; only `annotations.coo`, `lambda.coo`, `random.coo`, `time.coo` and `utility.coo` are loaded by the bootstrap, while the rest of the standard-library design is not importable yet |
 | Package manager and mirror manager | ✅ | Manifests, backtracking, lockfile, vendor, file/HTTP registries, SHA-256, `[trust]` checksum/HTTPS policy, offline, mirror failover, pack/publish |
 | Cross-platform toolchain (Windows/macOS/Linux/FreeBSD) | ✅ | Host discovery, argv spawn, UTF-8 paths, CMake presets; Linux/macOS verified with g++ |
 | Cross-platform generated programs (wmain/UTF-8 console/platform builtins) | ✅ | `coord_e2e_platform` covers OS/path/file/env builtins |
@@ -2224,9 +2224,9 @@ Completed: access-section parsing with default `private`; field/method/construct
 
 ### 11.3 Long-Term Goals and Execution Plan (M3)
 
-**Goal**: complete the M3 minimum closed loop on the 309-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
+**Goal**: complete the M3 minimum closed loop on the 316-test cross-platform baseline established after descriptor unification, the package manager, the annotation-processor hierarchy, the lambda/match/thread/synchronization/copy/safety slices, the static fixed-point slice and the project-configured native bridge slice.
 
-**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **309 tests** and passes **309/309** on both; macOS registers the same 309 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
+**Baseline (2026-11-28)**: on Windows and Linux (WSL Ubuntu 26.04, g++ 15.2) `ctest` registers **316 tests** and passes **316/316** on both; macOS registers the same 316 tests but was not exercised in this environment. P0–P3, descriptor unification, collections/test, relative imports, project directories, `.coox` read/write, outline/hint, basic proxy/reflection/ownership, `ProxyPolicy`, `@Constructure`/`@Destructure`, block retention, main parameter forms, plus the cross-platform driver, package manager, mirror manager, registry and the static fixed-point (`fix`/`@Power`/`@Radix`/`@Length`, including signed 128-bit raws) slice with target-annotation conversions and same-shape copies are in place.
 
 **Final acceptance**:
 
