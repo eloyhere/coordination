@@ -1,0 +1,7 @@
+// TimedMutex does not accept Reentrant: only @Lock(Exclusive, ...) is valid.
+integer main() {
+    TimedMutex mutex;
+    @Lock(Reentrant, mutex) {
+    }
+    return 0;
+}

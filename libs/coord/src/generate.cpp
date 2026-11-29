@@ -291,6 +291,9 @@ std::string CppEmitter::cppTypeName(const Type* type) const {
   if (type->kind == TypeKind::Mutex) {
     return "std::mutex";
   }
+  if (type->kind == TypeKind::TimedMutex) {
+    return "std::timed_mutex";
+  }
   if (type->kind == TypeKind::SharedMutex) {
     return "std::shared_mutex";
   }
@@ -432,6 +435,7 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
           {"Thread", "std::thread"},
           {"ScopedThread", "std::jthread"},
           {"Mutex", "std::mutex"},
+          {"TimedMutex", "std::timed_mutex"},
           {"SharedMutex", "std::shared_mutex"},
           {"ReentrantMutex", "std::recursive_mutex"},
           {"ScopedLock", "std::lock_guard<std::mutex>"},
@@ -857,6 +861,16 @@ void CppEmitter::emitPrelude() {
   out_ << "    std::cerr << message << '\\n';\n";
   out_ << "    std::abort();\n";
   out_ << "  }\n";
+  out_ << "}\n";
+  out_ << "template <class M>\n";
+  out_ << "bool timedLockFor(M& mutex, std::int64_t milliseconds) {\n";
+  out_ << "  if (milliseconds < 0) {\n";
+  out_ << "    std::cerr << \"tryLockFor requires a non-negative duration in "
+            "milliseconds\\n\";\n";
+  out_ << "    std::abort();\n";
+  out_ << "  }\n";
+  out_ << "  return "
+            "mutex.try_lock_for(std::chrono::milliseconds(milliseconds));\n";
   out_ << "}\n";
   out_ << "template <class T>\n";
   out_ << "T checkedNeg(T value, const char* message) {\n";
@@ -6033,6 +6047,8 @@ void CppEmitter::emitLockGuard(const Expr* expr, Stmt::LockMode mode) {
   const Type* mutexType = expr->resolvedType;
   const bool sharedMutex =
       mutexType != nullptr && mutexType->kind == TypeKind::SharedMutex;
+  const bool timedMutex =
+      mutexType != nullptr && mutexType->kind == TypeKind::TimedMutex;
   indent();
   if (mode == Stmt::LockMode::Shared) {
     // Read lock: multiple @Lock(Shared, ...) blocks may hold it at once.
@@ -6046,6 +6062,11 @@ void CppEmitter::emitLockGuard(const Expr* expr, Stmt::LockMode mode) {
   } else if (sharedMutex) {
     // Write lock on a SharedMutex excludes readers and other writers.
     out_ << "std::unique_lock<std::shared_mutex> __lock_" << tempCounter_++
+         << '(';
+  } else if (timedMutex) {
+    // TimedMutex only supports exclusive locking; try-lock/timeouts stay opt-in
+    // through the manual methods.
+    out_ << "std::lock_guard<std::timed_mutex> __lock_" << tempCounter_++
          << '(';
   } else {
     out_ << "std::lock_guard<std::mutex> __lock_" << tempCounter_++ << '(';
@@ -8659,10 +8680,24 @@ void CppEmitter::emitExpr(const Expr* expr) {
       }
       if (callee != nullptr && callee->kind == ExprKind::Member &&
           callee->lhs != nullptr && callee->lhs->resolvedType != nullptr &&
-          callee->lhs->resolvedType->kind == TypeKind::Mutex &&
+          (callee->lhs->resolvedType->kind == TypeKind::Mutex ||
+           callee->lhs->resolvedType->kind == TypeKind::TimedMutex) &&
           callee->name == "tryLock") {
         emitExpr(callee->lhs.get());
         out_ << ".try_lock()";
+        return;
+      }
+      if (callee != nullptr && callee->kind == ExprKind::Member &&
+          callee->lhs != nullptr && callee->lhs->resolvedType != nullptr &&
+          callee->lhs->resolvedType->kind == TypeKind::TimedMutex &&
+          callee->name == "tryLockFor" && expr->args.size() == 1) {
+        // The runtime helper validates a negative duration before delegating to
+        // std::timed_mutex::try_lock_for(std::chrono::milliseconds).
+        out_ << "coord_rt::timedLockFor(";
+        emitExpr(callee->lhs.get());
+        out_ << ", ";
+        emitExpr(expr->args[0].get());
+        out_ << ")";
         return;
       }
       if (callee != nullptr && callee->kind == ExprKind::Member &&

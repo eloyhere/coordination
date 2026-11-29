@@ -1,0 +1,7 @@
+// TimedMutex does not accept Shared: only @Lock(Exclusive, ...) is valid.
+integer main() {
+    TimedMutex mutex;
+    @Lock(Shared, mutex) {
+    }
+    return 0;
+}

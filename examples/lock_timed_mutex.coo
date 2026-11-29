@@ -1,0 +1,42 @@
+// @Lock(Exclusive, timedMutex) locks a TimedMutex with an RAII guard and
+// releases it on every exit path (including `return`). TimedMutex accepts only
+// Exclusive: Shared and Reentrant are rejected.
+class Counter {
+public:
+    TimedMutex mutex;
+    integer value;
+
+    Counter() {
+        value = 0;
+    }
+
+    void add(integer amount) {
+        @Lock(Exclusive, mutex) {
+            value = value + amount;
+        }
+    }
+
+    integer get() {
+        @Lock(Exclusive, mutex) {
+            return value;
+        }
+    }
+}
+
+integer main() {
+    @Share Counter counter = Counter();
+
+    Thread first = Thread([counter](): void -> { counter.add(1); });
+    Thread second = Thread([counter](): void -> { counter.add(2); });
+    first.join();
+    second.join();
+    print(counter.get());
+
+    TimedMutex local;
+    integer total = 0;
+    @Lock(Exclusive, local, [&total]) {
+        total = total + 5;
+    }
+    print(total);
+    return 0;
+}

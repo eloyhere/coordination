@@ -1,0 +1,7 @@
+// TimedMutex values cannot be assigned.
+integer main() {
+    TimedMutex first;
+    TimedMutex second;
+    first = second;
+    return 0;
+}

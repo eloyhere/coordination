@@ -1858,6 +1858,74 @@ add_test(NAME coord_e2e_mutex_assign_error
     -DEXPECT_SUBSTRING=E2091
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
+# TimedMutex: tryLockFor (immediate success, timeout while another thread holds
+# it, 0 = one immediate attempt, success after release), manual methods, and
+# @Lock(Exclusive, ...). Negative/invalid durations and Shared/Reentrant modes
+# are negative tests; copy/assign report E2091.
+add_test(NAME coord_e2e_timed_mutex
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/timed_mutex.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_timed_mutex
+    -DEXPECTED=1|2|3|4|5|6|7|8
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_lock_timed_mutex
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_timed_mutex.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_timed_mutex
+    -DEXPECTED=3|5
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_timed_mutex_copy_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/timed_mutex_copy_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_timed_mutex_copy_error
+    -DEXPECT_SUBSTRING=E2091
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_timed_mutex_assign_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/timed_mutex_assign_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_timed_mutex_assign_error
+    -DEXPECT_SUBSTRING=E2091
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_timed_mutex_negative_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/timed_mutex_negative_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_timed_mutex_negative_error
+    "-DEXPECT_SUBSTRING=tryLockFor requires a non-negative duration"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_timed_mutex_argument_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/timed_mutex_argument_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_timed_mutex_argument_error
+    "-DEXPECT_SUBSTRING=type mismatch in argument 1"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_timed_mutex_shared_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_timed_mutex_shared_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_timed_mutex_shared_error
+    "-DEXPECT_SUBSTRING=Shared @Lock requires a SharedMutex; TimedMutex only supports Exclusive @Lock"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_timed_mutex_reentrant_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_timed_mutex_reentrant_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_timed_mutex_reentrant_error
+    "-DEXPECT_SUBSTRING=Reentrant @Lock requires a ReentrantMutex; TimedMutex only supports Exclusive @Lock"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_atomic
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

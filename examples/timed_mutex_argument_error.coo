@@ -1,0 +1,6 @@
+// tryLockFor takes one integer millisecond duration.
+integer main() {
+    TimedMutex mutex;
+    mutex.tryLockFor("soon");
+    return 0;
+}

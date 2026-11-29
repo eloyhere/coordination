@@ -41,6 +41,7 @@ enum class TypeKind {
   Thread,
   ScopedThread,
   Mutex,
+  TimedMutex,
   SharedMutex,
   ReentrantMutex,
   ScopedLock,
@@ -541,6 +542,7 @@ private:
   Type* threadType_ = nullptr;
   Type* scopedThreadType_ = nullptr;
   Type* mutexType_ = nullptr;
+  Type* timedMutexType_ = nullptr;
   Type* sharedMutexType_ = nullptr;
   Type* reentrantMutexType_ = nullptr;
   Type* scopedLockType_ = nullptr;

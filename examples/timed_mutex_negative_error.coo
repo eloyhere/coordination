@@ -1,0 +1,6 @@
+// tryLockFor rejects a statically known negative duration.
+integer main() {
+    TimedMutex mutex;
+    mutex.tryLockFor(-1);
+    return 0;
+}

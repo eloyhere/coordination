@@ -1082,6 +1082,22 @@ void Checker::initializeBuiltins() {
   addMutexMethod("unlock", voidType_);
   addMutexMethod("tryLock", boolType_);
 
+  timedMutexType_ = makeType(TypeKind::TimedMutex, "TimedMutex", classType_);
+  const auto addTimedMutexMethod = [&](const char* name, Type* returnType,
+                                       std::vector<Type*> params) {
+    MethodInfo method;
+    method.name = name;
+    method.returnType = returnType;
+    method.paramTypes = std::move(params);
+    method.owner = timedMutexType_;
+    method.access = Access::Public;
+    timedMutexType_->methods.push_back(method);
+  };
+  addTimedMutexMethod("lock", voidType_, {});
+  addTimedMutexMethod("unlock", voidType_, {});
+  addTimedMutexMethod("tryLock", boolType_, {});
+  addTimedMutexMethod("tryLockFor", boolType_, {intType_});
+
   sharedMutexType_ = makeType(TypeKind::SharedMutex, "SharedMutex", classType_);
 
   reentrantMutexType_ =
@@ -3231,6 +3247,7 @@ bool Checker::isDeepCopyable(const Type* type,
                 field.type->kind == TypeKind::Thread ||
                 field.type->kind == TypeKind::ScopedThread ||
                 field.type->kind == TypeKind::Mutex ||
+                field.type->kind == TypeKind::TimedMutex ||
                 field.type->kind == TypeKind::SharedMutex ||
                 field.type->kind == TypeKind::ReentrantMutex ||
                 field.type->kind == TypeKind::ScopedLock ||
@@ -3298,6 +3315,7 @@ void Checker::validateCopyClass(Decl& decl) {
            field.type->kind == TypeKind::Thread ||
            field.type->kind == TypeKind::ScopedThread ||
            field.type->kind == TypeKind::Mutex ||
+           field.type->kind == TypeKind::TimedMutex ||
            field.type->kind == TypeKind::SharedMutex ||
            field.type->kind == TypeKind::ReentrantMutex ||
            field.type->kind == TypeKind::ScopedLock ||
@@ -6742,6 +6760,10 @@ Type* Checker::checkAssign(Expr* expr) {
     diagnostics_.error(expr->span, "E2091",
                        "Mutex values cannot be assigned or copied");
   }
+  if (lhs != nullptr && lhs->kind == TypeKind::TimedMutex) {
+    diagnostics_.error(expr->span, "E2091",
+                       "TimedMutex values cannot be assigned or copied");
+  }
   if (lhs != nullptr && lhs->kind == TypeKind::SharedMutex) {
     diagnostics_.error(expr->span, "E2091",
                        "SharedMutex values cannot be assigned or copied");
@@ -8518,6 +8540,19 @@ Type* Checker::checkCall(Expr* expr) {
                              " method '" + method->name + "'");
     }
     checkLockCall(callee->lhs.get(), method, expr->span);
+    // TimedMutex::tryLockFor takes a millisecond duration. A statically known
+    // negative duration is rejected here; codegen also aborts for a negative
+    // duration computed at run time, so "negative is an error" holds for both.
+    if (baseType != nullptr && baseType->kind == TypeKind::TimedMutex &&
+        callee->name == "tryLockFor" && expr->args.size() == 1) {
+      const std::optional<std::int64_t> duration =
+          evalEnumConstant(expr->args[0].get());
+      if (duration.has_value() && *duration < 0) {
+        diagnostics_.error(
+            expr->args[0]->span, "E2005",
+            "tryLockFor requires a non-negative duration in milliseconds");
+      }
+    }
     if (method->decl != nullptr &&
         (method->decl->isNative || method->decl->isUnsafe) &&
         !unsafeScope_) {
@@ -8724,7 +8759,8 @@ void Checker::validateLockBlock(Stmt* stmt) {
       diagnostics_.error(
           stmt->span, "E2094",
           "nested @Lock blocks are only supported when every active lock is "
-          "@Lock(Reentrant, ...); ordinary Mutex/SharedMutex locks cannot nest");
+          "@Lock(Reentrant, ...); ordinary Mutex/SharedMutex/TimedMutex locks "
+          "cannot nest");
     }
   }
   if (stmt->lockMode == Stmt::LockMode::None) {
@@ -8749,8 +8785,8 @@ void Checker::validateLockBlock(Stmt* stmt) {
         reentrant
             ? "@Lock(Reentrant, ...) requires a ReentrantMutex value"
             : (shared ? "@Lock(Shared, ...) requires a SharedMutex value"
-                      : "@Lock(Exclusive, ...) requires a Mutex or "
-                        "SharedMutex value"));
+                      : "@Lock(Exclusive, ...) requires a Mutex, SharedMutex "
+                        "or TimedMutex value"));
     return;
   }
   Type* mutex = checkExpr(stmt->lockMutex.get());
@@ -8766,8 +8802,8 @@ void Checker::validateLockBlock(Stmt* stmt) {
     } else {
       diagnostics_.error(
           stmt->lockMutex->span, "E2094",
-          "Exclusive @Lock requires a Mutex or SharedMutex; ReentrantMutex "
-          "only supports Reentrant @Lock");
+          "Exclusive @Lock requires a Mutex, SharedMutex or TimedMutex; "
+          "ReentrantMutex only supports Reentrant @Lock");
     }
   } else if (mutex != nullptr && mutex->kind == TypeKind::Mutex) {
     if (reentrant) {
@@ -8783,6 +8819,20 @@ void Checker::validateLockBlock(Stmt* stmt) {
     } else {
       validMutex = true;
     }
+  } else if (mutex != nullptr && mutex->kind == TypeKind::TimedMutex) {
+    if (reentrant) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Reentrant @Lock requires a ReentrantMutex; TimedMutex only "
+          "supports Exclusive @Lock");
+    } else if (shared) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Shared @Lock requires a SharedMutex; TimedMutex only supports "
+          "Exclusive @Lock");
+    } else {
+      validMutex = true;
+    }
   } else if (mutex != nullptr && mutex->kind == TypeKind::SharedMutex) {
     if (reentrant) {
       diagnostics_.error(
@@ -8794,15 +8844,15 @@ void Checker::validateLockBlock(Stmt* stmt) {
     }
   } else if (mutex != nullptr && mutex->kind != TypeKind::Error) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a Mutex, SharedMutex or ReentrantMutex "
-                       "value, but '" +
+                       "@Lock requires a Mutex, TimedMutex, SharedMutex or "
+                       "ReentrantMutex value, but '" +
                            mutex->name + "' was given");
   }
   if (validMutex && stmt->lockMutex->kind != ExprKind::Name &&
       stmt->lockMutex->kind != ExprKind::Member) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a named Mutex, SharedMutex or "
-                       "ReentrantMutex lvalue");
+                       "@Lock requires a named Mutex, TimedMutex, SharedMutex "
+                       "or ReentrantMutex lvalue");
   }
   LockBlockContext context;
   context.blockDepth = scopes_.size();
@@ -9608,6 +9658,13 @@ void Checker::checkStmt(Stmt* stmt) {
             stmt->span, "E2091",
             "Mutex values cannot be copied; declare the mutex in place or "
             "keep it as a class field");
+      }
+      if (type != nullptr && type->kind == TypeKind::TimedMutex &&
+          stmt->expr != nullptr) {
+        diagnostics_.error(
+            stmt->span, "E2091",
+            "TimedMutex values cannot be copied; declare the timed mutex in "
+            "place or keep it as a class field");
       }
       if (type != nullptr && type->kind == TypeKind::SharedMutex &&
           stmt->expr != nullptr) {

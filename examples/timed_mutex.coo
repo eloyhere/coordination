@@ -1,0 +1,84 @@
+// TimedMutex v0: std::timed_mutex methods. `tryLockFor(milliseconds)` returns
+// true when it acquired the lock within the timeout and false on timeout; a
+// duration of 0 makes exactly one immediate attempt. A negative duration is an
+// error: a literal is rejected by the compiler, and a negative value computed
+// at run time aborts with "tryLockFor requires a non-negative duration".
+class Gate {
+public:
+    TimedMutex mutex;
+    Atomic ready;
+    Atomic release;
+
+    Gate() {
+        ready.store(0);
+        release.store(0);
+    }
+
+    void hold() {
+        mutex.lock();
+        ready.store(1);
+        while (release.load() == 0) {
+            sleepMillis(1);
+        }
+        mutex.unlock();
+    }
+}
+
+integer main() {
+    TimedMutex free;
+    if (free.tryLockFor(0)) {
+        free.unlock();
+        print(1);  // tryLockFor(0) succeeds on an uncontended mutex
+    } else {
+        print(0);
+    }
+    if (free.tryLockFor(50)) {
+        free.unlock();
+        print(2);  // tryLockFor(50) on an uncontended mutex is immediate
+    } else {
+        print(0);
+    }
+    if (free.tryLock()) {
+        free.unlock();
+        print(3);  // tryLock() also returns true for an uncontended mutex
+    } else {
+        print(0);
+    }
+    free.lock();
+    free.unlock();
+    print(4);  // manual lock/unlock still work
+
+    @Share Gate gate = Gate();
+    Thread holder = Thread([gate](): void -> { gate.hold(); });
+    while (gate.ready.load() == 0) {
+        sleepMillis(1);
+    }
+
+    if (gate.mutex.tryLockFor(0)) {
+        gate.mutex.unlock();
+        print(0);  // 0 must not wait for the holder
+    } else {
+        print(5);  // immediate attempt fails while another thread holds it
+    }
+    if (gate.mutex.tryLockFor(25)) {
+        gate.mutex.unlock();
+        print(0);
+    } else {
+        print(6);  // the timeout expires while the other thread holds it
+    }
+
+    gate.release.store(1);
+    holder.join();
+
+    if (gate.mutex.tryLockFor(1000)) {
+        gate.mutex.unlock();
+        print(7);  // succeeds once the holder released the lock
+    } else {
+        print(0);
+    }
+
+    @Lock(Exclusive, gate.mutex) {
+        print(8);  // @Lock(Exclusive, timedMutex) is the only valid mode
+    }
+    return 0;
+}
