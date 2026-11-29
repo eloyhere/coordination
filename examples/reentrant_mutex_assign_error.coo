@@ -1,0 +1,7 @@
+// ReentrantMutex values cannot be assigned.
+integer main() {
+    ReentrantMutex first;
+    ReentrantMutex second;
+    first = second;
+    return 0;
+}

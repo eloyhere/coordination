@@ -1,0 +1,6 @@
+// ReentrantMutex values cannot be copied.
+integer main() {
+    ReentrantMutex first;
+    ReentrantMutex second = first;
+    return 0;
+}

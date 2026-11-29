@@ -1,0 +1,10 @@
+// ReentrantMutex does not accept Shared: only @Lock(Reentrant, ...) is valid.
+integer main() {
+    ReentrantMutex mutex;
+
+    @Lock(Shared, mutex) {
+        print(0);
+    }
+
+    return 0;
+}

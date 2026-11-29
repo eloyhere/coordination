@@ -42,6 +42,7 @@ enum class TypeKind {
   ScopedThread,
   Mutex,
   SharedMutex,
+  ReentrantMutex,
   ScopedLock,
   Atomic,
   Array,
@@ -464,6 +465,13 @@ private:
                                      bool& isThis) const;
   [[nodiscard]] const LockCaptureInfo* findLockCapture(
       const std::string& name) const;
+  /// Innermost active lock block that governs a variable: the innermost block
+  /// that declares a capture for it, or the innermost block whose body contains
+  /// it when no active block captures it. Returns null when no active block
+  /// governs the variable. Nested Reentrant blocks rely on this fallback so an
+  /// outer capture remains usable without repeating it in every inner block.
+  [[nodiscard]] const LockBlockContext* findGoverningLock(
+      const std::string& name, std::size_t scopeIndex) const;
 
   /// @Transaction blocks currently being checked; nesting is rejected but the
   /// stack is still maintained so the block body is checked normally.
@@ -534,6 +542,7 @@ private:
   Type* scopedThreadType_ = nullptr;
   Type* mutexType_ = nullptr;
   Type* sharedMutexType_ = nullptr;
+  Type* reentrantMutexType_ = nullptr;
   Type* scopedLockType_ = nullptr;
   Type* atomicType_ = nullptr;
 

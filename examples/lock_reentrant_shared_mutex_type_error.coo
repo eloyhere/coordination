@@ -1,0 +1,10 @@
+// Reentrant mode requires a ReentrantMutex: a SharedMutex is not recursive.
+integer main() {
+    SharedMutex mutex;
+
+    @Lock(Reentrant, mutex) {
+        print(0);
+    }
+
+    return 0;
+}

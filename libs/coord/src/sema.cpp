@@ -1084,6 +1084,9 @@ void Checker::initializeBuiltins() {
 
   sharedMutexType_ = makeType(TypeKind::SharedMutex, "SharedMutex", classType_);
 
+  reentrantMutexType_ =
+      makeType(TypeKind::ReentrantMutex, "ReentrantMutex", classType_);
+
   scopedLockType_ = makeType(TypeKind::ScopedLock, "ScopedLock", classType_);
 
   atomicType_ = makeType(TypeKind::Atomic, "Atomic", classType_);
@@ -3229,6 +3232,7 @@ bool Checker::isDeepCopyable(const Type* type,
                 field.type->kind == TypeKind::ScopedThread ||
                 field.type->kind == TypeKind::Mutex ||
                 field.type->kind == TypeKind::SharedMutex ||
+                field.type->kind == TypeKind::ReentrantMutex ||
                 field.type->kind == TypeKind::ScopedLock ||
                 field.type->kind == TypeKind::Atomic)) {
       copyable = false;
@@ -3295,6 +3299,7 @@ void Checker::validateCopyClass(Decl& decl) {
            field.type->kind == TypeKind::ScopedThread ||
            field.type->kind == TypeKind::Mutex ||
            field.type->kind == TypeKind::SharedMutex ||
+           field.type->kind == TypeKind::ReentrantMutex ||
            field.type->kind == TypeKind::ScopedLock ||
            field.type->kind == TypeKind::Atomic)) {
         diagnostics_.error(field.decl != nullptr ? field.decl->span : decl.span,
@@ -6741,6 +6746,10 @@ Type* Checker::checkAssign(Expr* expr) {
     diagnostics_.error(expr->span, "E2091",
                        "SharedMutex values cannot be assigned or copied");
   }
+  if (lhs != nullptr && lhs->kind == TypeKind::ReentrantMutex) {
+    diagnostics_.error(expr->span, "E2091",
+                       "ReentrantMutex values cannot be assigned or copied");
+  }
   if (lhs != nullptr &&
       (lhs->kind == TypeKind::ScopedLock || lhs->kind == TypeKind::Atomic)) {
     diagnostics_.error(expr->span, "E2092",
@@ -8682,37 +8691,91 @@ const Checker::LockCaptureInfo* Checker::findLockCapture(
   return nullptr;
 }
 
+const Checker::LockBlockContext* Checker::findGoverningLock(
+    const std::string& name, std::size_t scopeIndex) const {
+  const LockBlockContext* innermost = nullptr;
+  for (auto it = lockBlocks_.rbegin(); it != lockBlocks_.rend(); ++it) {
+    // A block only governs variables that already existed when it was entered.
+    if (scopeIndex >= it->blockDepth) {
+      continue;
+    }
+    if (innermost == nullptr) {
+      innermost = &*it;
+    }
+    if (it->captures.find(name) != it->captures.end()) {
+      return &*it;
+    }
+  }
+  return innermost;
+}
+
 void Checker::validateLockBlock(Stmt* stmt) {
+  const bool reentrant = stmt->lockMode == Stmt::LockMode::Reentrant;
   if (!lockBlocks_.empty()) {
-    diagnostics_.error(stmt->span, "E2094",
-                       "nested @Lock blocks are not supported in v0");
+    // Reentrant locks are recursive, so a nested block may re-enter the same
+    // mutex on this thread without a second runtime state. Ordinary locks keep
+    // the v0 nesting rejection: never relax Mutex/SharedMutex.
+    const bool outerAllReentrant =
+        std::all_of(lockBlocks_.begin(), lockBlocks_.end(),
+                    [](const LockBlockContext& context) {
+                      return context.mode == Stmt::LockMode::Reentrant;
+                    });
+    if (!reentrant || !outerAllReentrant) {
+      diagnostics_.error(
+          stmt->span, "E2094",
+          "nested @Lock blocks are only supported when every active lock is "
+          "@Lock(Reentrant, ...); ordinary Mutex/SharedMutex locks cannot nest");
+    }
   }
   if (stmt->lockMode == Stmt::LockMode::None) {
     diagnostics_.error(
         stmt->span, "E2094",
         "legacy @Lock form; migrate to "
         "@Lock(Exclusive, mutex, [captures]) or "
-        "@Lock(Shared, sharedMutex, [captures])");
+        "@Lock(Shared, sharedMutex, [captures]) or "
+        "@Lock(Reentrant, reentrantMutex, [captures])");
     return;
   }
   if (stmt->lockMode == Stmt::LockMode::Invalid) {
     diagnostics_.error(stmt->span, "E2094",
                        "unknown @Lock mode '" + stmt->lockModeName +
-                           "'; expected Exclusive or Shared");
+                           "'; expected Exclusive, Shared, or Reentrant");
     return;
   }
   const bool shared = stmt->lockMode == Stmt::LockMode::Shared;
   if (stmt->lockMutex == nullptr) {
     diagnostics_.error(
         stmt->span, "E2094",
-        shared ? "@Lock(Shared, ...) requires a SharedMutex value"
-               : "@Lock(Exclusive, ...) requires a Mutex or SharedMutex value");
+        reentrant
+            ? "@Lock(Reentrant, ...) requires a ReentrantMutex value"
+            : (shared ? "@Lock(Shared, ...) requires a SharedMutex value"
+                      : "@Lock(Exclusive, ...) requires a Mutex or "
+                        "SharedMutex value"));
     return;
   }
   Type* mutex = checkExpr(stmt->lockMutex.get());
   bool validMutex = false;
-  if (mutex != nullptr && mutex->kind == TypeKind::Mutex) {
-    if (shared) {
+  if (mutex != nullptr && mutex->kind == TypeKind::ReentrantMutex) {
+    if (reentrant) {
+      validMutex = true;
+    } else if (shared) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Shared @Lock requires a SharedMutex; ReentrantMutex only supports "
+          "Reentrant @Lock");
+    } else {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Exclusive @Lock requires a Mutex or SharedMutex; ReentrantMutex "
+          "only supports Reentrant @Lock");
+    }
+  } else if (mutex != nullptr && mutex->kind == TypeKind::Mutex) {
+    if (reentrant) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Reentrant @Lock requires a ReentrantMutex; Mutex does not support "
+          "Reentrant @Lock");
+    } else if (shared) {
       diagnostics_.error(
           stmt->lockMutex->span, "E2094",
           "Shared @Lock requires a SharedMutex; Mutex only supports "
@@ -8721,16 +8784,25 @@ void Checker::validateLockBlock(Stmt* stmt) {
       validMutex = true;
     }
   } else if (mutex != nullptr && mutex->kind == TypeKind::SharedMutex) {
-    validMutex = true;
+    if (reentrant) {
+      diagnostics_.error(
+          stmt->lockMutex->span, "E2094",
+          "Reentrant @Lock requires a ReentrantMutex; SharedMutex does not "
+          "support Reentrant @Lock");
+    } else {
+      validMutex = true;
+    }
   } else if (mutex != nullptr && mutex->kind != TypeKind::Error) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a Mutex or SharedMutex value, but '" +
+                       "@Lock requires a Mutex, SharedMutex or ReentrantMutex "
+                       "value, but '" +
                            mutex->name + "' was given");
   }
   if (validMutex && stmt->lockMutex->kind != ExprKind::Name &&
       stmt->lockMutex->kind != ExprKind::Member) {
     diagnostics_.error(stmt->lockMutex->span, "E2094",
-                       "@Lock requires a named Mutex or SharedMutex lvalue");
+                       "@Lock requires a named Mutex, SharedMutex or "
+                       "ReentrantMutex lvalue");
   }
   LockBlockContext context;
   context.blockDepth = scopes_.size();
@@ -8919,19 +8991,19 @@ void Checker::checkLockWrite(Expr* target, Span span) {
   if (lookupVariable(name, &scopeIndex) == nullptr) {
     return;
   }
-  const LockBlockContext& context = lockBlocks_.back();
-  if (scopeIndex >= context.blockDepth) {
+  const LockBlockContext* context = findGoverningLock(name, scopeIndex);
+  if (context == nullptr) {
     return;
   }
-  const auto found = context.captures.find(name);
-  if (found == context.captures.end()) {
+  const auto found = context->captures.find(name);
+  if (found == context->captures.end()) {
     diagnostics_.error(
         span, "E2094",
         "object '" + name +
             "' is not in the @Lock capture list and cannot be modified");
     return;
   }
-  if (context.mode == Stmt::LockMode::Shared) {
+  if (context->mode == Stmt::LockMode::Shared) {
     diagnostics_.error(
         span, "E2094",
         "shared @Lock capture '" + name +
@@ -8960,16 +9032,16 @@ void Checker::checkLockCall(const Expr* base, const MethodInfo* method,
   if (lookupVariable(name, &scopeIndex) == nullptr) {
     return;
   }
-  const LockBlockContext& context = lockBlocks_.back();
-  if (scopeIndex >= context.blockDepth) {
+  const LockBlockContext* context = findGoverningLock(name, scopeIndex);
+  if (context == nullptr) {
     return;
   }
-  const auto found = context.captures.find(name);
+  const auto found = context->captures.find(name);
   bool requireReadOnly = false;
   bool uncaptured = false;
-  if (found == context.captures.end()) {
+  if (found == context->captures.end()) {
     uncaptured = true;
-  } else if (context.mode == Stmt::LockMode::Shared) {
+  } else if (context->mode == Stmt::LockMode::Shared) {
     // A shared lock never grants mutation, including through a value copy:
     // capture capabilities are read-only for the whole block.
     requireReadOnly = true;
@@ -9004,7 +9076,7 @@ void Checker::checkLockCall(const Expr* base, const MethodInfo* method,
           "object '" + name +
               "' is not in the @Lock capture list; only @ReadOnly methods "
               "may be called on it");
-    } else if (context.mode == Stmt::LockMode::Shared) {
+    } else if (context->mode == Stmt::LockMode::Shared) {
       diagnostics_.error(
           span, "E2094",
           "shared @Lock capture '" + name +
@@ -9543,6 +9615,13 @@ void Checker::checkStmt(Stmt* stmt) {
             stmt->span, "E2091",
             "SharedMutex values cannot be copied; declare the shared mutex in "
             "place or keep it as a class field");
+      }
+      if (type != nullptr && type->kind == TypeKind::ReentrantMutex &&
+          stmt->expr != nullptr) {
+        diagnostics_.error(
+            stmt->span, "E2091",
+            "ReentrantMutex values cannot be copied; declare the reentrant "
+            "mutex in place or keep it as a class field");
       }
       if (type != nullptr && type->kind == TypeKind::ScopedLock) {
         const bool constructed =

@@ -1,0 +1,15 @@
+// A Reentrant outer block does not relax ordinary Mutex/SharedMutex nesting:
+// every active lock must be Reentrant for a nested block to be accepted.
+integer main() {
+    ReentrantMutex reentrant;
+    Mutex mutex;
+    integer value = 0;
+
+    @Lock(Reentrant, reentrant, [&value]) {
+        @Lock(Exclusive, mutex, [&value]) {
+            value = 1;
+        }
+    }
+
+    return 0;
+}

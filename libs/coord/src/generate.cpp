@@ -294,6 +294,9 @@ std::string CppEmitter::cppTypeName(const Type* type) const {
   if (type->kind == TypeKind::SharedMutex) {
     return "std::shared_mutex";
   }
+  if (type->kind == TypeKind::ReentrantMutex) {
+    return "std::recursive_mutex";
+  }
   if (type->kind == TypeKind::ScopedLock) {
     return "std::lock_guard<std::mutex>";
   }
@@ -430,6 +433,7 @@ std::string CppEmitter::typeToString(const TypeExpr* type) const {
           {"ScopedThread", "std::jthread"},
           {"Mutex", "std::mutex"},
           {"SharedMutex", "std::shared_mutex"},
+          {"ReentrantMutex", "std::recursive_mutex"},
           {"ScopedLock", "std::lock_guard<std::mutex>"},
           {"Atomic", "std::atomic<std::int64_t>"},
           {"Enumeration", "std::int64_t"},
@@ -6022,7 +6026,7 @@ void CppEmitter::emitMatchBranches(const Stmt* stmt, std::size_t index,
   }
 }
 
-void CppEmitter::emitLockGuard(const Expr* expr, bool shared) {
+void CppEmitter::emitLockGuard(const Expr* expr, Stmt::LockMode mode) {
   if (expr == nullptr) {
     return;
   }
@@ -6030,9 +6034,14 @@ void CppEmitter::emitLockGuard(const Expr* expr, bool shared) {
   const bool sharedMutex =
       mutexType != nullptr && mutexType->kind == TypeKind::SharedMutex;
   indent();
-  if (shared) {
+  if (mode == Stmt::LockMode::Shared) {
     // Read lock: multiple @Lock(Shared, ...) blocks may hold it at once.
     out_ << "std::shared_lock<std::shared_mutex> __lock_" << tempCounter_++
+         << '(';
+  } else if (mode == Stmt::LockMode::Reentrant) {
+    // Reentrant: the same thread may enter the block again; std::recursive_mutex
+    // tracks the recursion depth, so no extra runtime state is needed.
+    out_ << "std::lock_guard<std::recursive_mutex> __lock_" << tempCounter_++
          << '(';
   } else if (sharedMutex) {
     // Write lock on a SharedMutex excludes readers and other writers.
@@ -6074,9 +6083,9 @@ void CppEmitter::emitStmt(const Stmt* stmt) {
       ++depth_;
       if (stmt->hasLock &&
           (stmt->lockMode == Stmt::LockMode::Exclusive ||
-           stmt->lockMode == Stmt::LockMode::Shared)) {
-        emitLockGuard(stmt->lockMutex.get(),
-                      stmt->lockMode == Stmt::LockMode::Shared);
+           stmt->lockMode == Stmt::LockMode::Shared ||
+           stmt->lockMode == Stmt::LockMode::Reentrant)) {
+        emitLockGuard(stmt->lockMutex.get(), stmt->lockMode);
       }
       std::string transactionGuard;
       for (const AnnotationUse& use : stmt->annotations) {

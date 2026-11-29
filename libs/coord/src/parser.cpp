@@ -1904,9 +1904,10 @@ StmtPtr Parser::parseLockBlock() {
   advance();  // @
   advance();  // Lock
   expect(TokKind::LParen, "'(' after @Lock");
-  // A leading identifier followed by a comma is the mode; `Shared` and
-  // `Exclusive` are the defined modes, and anything else is kept so Sema can
-  // report an explicit wrong-mode diagnostic instead of a parse error.
+  // A leading identifier followed by a comma is the mode; `Exclusive`,
+  // `Shared` and `Reentrant` are the defined modes, and anything else is kept
+  // so Sema can report an explicit wrong-mode diagnostic instead of a parse
+  // error.
   const bool hasMode = check(TokKind::Identifier) &&
                        peek(1).kind == TokKind::Comma;
   if (hasMode) {
@@ -1915,6 +1916,8 @@ StmtPtr Parser::parseLockBlock() {
       spec->lockMode = Stmt::LockMode::Exclusive;
     } else if (mode == "Shared") {
       spec->lockMode = Stmt::LockMode::Shared;
+    } else if (mode == "Reentrant") {
+      spec->lockMode = Stmt::LockMode::Reentrant;
     } else {
       spec->lockMode = Stmt::LockMode::Invalid;
       spec->lockModeName = mode;

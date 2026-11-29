@@ -283,7 +283,7 @@ struct Stmt : Node {  StmtKind kind = StmtKind::Block;
   bool unsafeBlock = false;
   bool safeBlock = false;
   /// `@Lock(Mode, mutex, [captures]) { ... }` block specification.
-  enum class LockMode { None, Exclusive, Shared, Invalid };
+  enum class LockMode { None, Exclusive, Shared, Reentrant, Invalid };
   enum class LockCaptureKind { Value, MutRef, ConstRef };
   struct LockCaptureSpec {
     Span span;

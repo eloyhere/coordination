@@ -1970,6 +1970,80 @@ add_test(NAME coord_e2e_lock_nested_error
     -DEXPECT_SUBSTRING=E2094
     -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
 
+# ReentrantMutex: recursive @Lock blocks (method/block/different mutex), plus
+# the E2091 non-copyable and E2094 mode/type/nesting/capture diagnostics.
+add_test(NAME coord_e2e_reentrant_mutex
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/reentrant_mutex.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_reentrant_mutex
+    -DEXPECTED=4|5
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_reentrant_mutex_copy_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/reentrant_mutex_copy_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_reentrant_mutex_copy_error
+    -DEXPECT_SUBSTRING=E2091
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_reentrant_mutex_assign_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/reentrant_mutex_assign_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_reentrant_mutex_assign_error
+    -DEXPECT_SUBSTRING=E2091
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_mode_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_mode_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_mode_error
+    "-DEXPECT_SUBSTRING=ReentrantMutex only supports Reentrant @Lock"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_shared_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_shared_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_shared_error
+    "-DEXPECT_SUBSTRING=ReentrantMutex only supports Reentrant @Lock"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_mutex_type_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_mutex_type_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_mutex_type_error
+    "-DEXPECT_SUBSTRING=Reentrant @Lock requires a ReentrantMutex"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_shared_mutex_type_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_shared_mutex_type_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_shared_mutex_type_error
+    "-DEXPECT_SUBSTRING=Reentrant @Lock requires a ReentrantMutex"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_normal_nested_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_normal_nested_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_normal_nested_error
+    -DEXPECT_SUBSTRING=E2094
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
+add_test(NAME coord_e2e_lock_reentrant_uncaptured_write_error
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/lock_reentrant_uncaptured_write_error.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_lock_reentrant_uncaptured_write_error
+    -DEXPECT_SUBSTRING=E2094
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/fail.cmake)
+
 add_test(NAME coord_e2e_lock_shared_read
   COMMAND ${CMAKE_COMMAND}
     -DCOORC=$<TARGET_FILE:coorc>

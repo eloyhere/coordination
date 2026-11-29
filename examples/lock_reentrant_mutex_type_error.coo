@@ -1,0 +1,10 @@
+// Reentrant mode requires a ReentrantMutex: a plain Mutex is not recursive.
+integer main() {
+    Mutex mutex;
+
+    @Lock(Reentrant, mutex) {
+        print(0);
+    }
+
+    return 0;
+}

@@ -1,0 +1,12 @@
+// Reentrant blocks use the same capture/write-set rules as Exclusive blocks:
+// an object outside the capture list cannot be modified.
+integer main() {
+    ReentrantMutex mutex;
+    integer value = 0;
+
+    @Lock(Reentrant, mutex) {
+        value = 1;
+    }
+
+    return 0;
+}

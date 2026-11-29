@@ -53,7 +53,7 @@ private:
   void emitStmt(const Stmt* stmt);
   void emitBlock(const Stmt* block);
   void emitMatch(const Stmt* stmt);
-  void emitLockGuard(const Expr* expr, bool shared);
+  void emitLockGuard(const Expr* expr, Stmt::LockMode mode);
   void emitMatchBranches(const Stmt* stmt, std::size_t index,
                          const std::string& value);
   void emitPatternCondition(const Pattern* pattern, const std::string& value);

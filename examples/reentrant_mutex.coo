@@ -1,0 +1,58 @@
+// ReentrantMutex allows the same thread to nested @Lock(Reentrant, ...) the
+// same mutex (method and block level) and to nest different reentrant mutexes.
+// The recursive C++ mutex tracks the ownership depth, so no extra runtime state
+// is needed and every exit path releases one level through RAII.
+class Counter {
+public:
+    ReentrantMutex mutex;
+    ReentrantMutex other;
+    integer value;
+
+    Counter() {
+        value = 0;
+    }
+
+    void add(integer amount) {
+        @Lock(Reentrant, mutex) {
+            value = value + amount;
+        }
+    }
+
+    void addTwice(integer amount) {
+        @Lock(Reentrant, mutex) {
+            value = value + amount;
+            this.add(amount);  // method-level re-entry on the same mutex
+            @Lock(Reentrant, mutex) {
+                value = value + amount;
+                @Lock(Reentrant, other) {
+                    value = value + amount;
+                }
+            }
+        }
+    }
+
+    @ReadOnly
+    integer get() {
+        @Lock(Reentrant, mutex) {
+            return value;
+        }
+    }
+}
+
+integer main() {
+    Counter counter = Counter();
+    counter.addTwice(1);
+
+    integer total = 0;
+    @Lock(Reentrant, counter.mutex, [&total]) {
+        // get() re-enters the same mutex from this block.
+        total = total + counter.get();
+        @Lock(Reentrant, counter.mutex, [&total]) {
+            total = total + 1;
+        }
+    }
+
+    print(counter.get());
+    print(total);
+    return 0;
+}
