@@ -825,8 +825,10 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   // lib/standard: annotations.coo (meta-annotations and helpers), lambda.coo
   // (callable interfaces with abstract operator()), utility.coo (the stable
   // utility entry point), mathematics.coo (vectors plus Sqrt/Pow), random.coo
-  // (deterministic pseudo-random engines) and time.coo (checked Duration
-  // arithmetic). Only the meta-annotations are special in C++.
+  // (deterministic pseudo-random engines), time.coo (checked Duration
+  // arithmetic), string.coo (StringBuilder) and collection.coo (generic
+  // any/all/count/filter/map over Array<T>). Only the meta-annotations are
+  // special in C++.
   //
   // A user module keeps its own top-level names: when one of its declarations
   // collides with a name in an optional standard module, that whole module is
@@ -876,6 +878,8 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
   const std::string randomSource = standardRandomSource(&standardError);
   const std::string timeSource = standardTimeSource(&standardError);
   const std::string stringSource = standardStringSource(&standardError);
+  const std::string collectionSource =
+      standardCollectionSource(&standardError);
   if (!loadStandardModule("<standard-annotations>", annotationSource, nullptr) ||
       !loadStandardModule("<standard-lambda>", lambdaSource, nullptr) ||
       !loadStandardModule("<standard-utility>", utilitySource, nullptr) ||
@@ -886,6 +890,8 @@ int runCompiler(const CompileOptions& options, std::ostream& out,
       !loadStandardModule("<standard-time>", timeSource,
                           &userDeclarationNames) ||
       !loadStandardModule("<standard-string>", stringSource,
+                          &userDeclarationNames) ||
+      !loadStandardModule("<standard-collection>", collectionSource,
                           &userDeclarationNames)) {
     if (standardError.empty()) {
       standardError = "cannot read the standard library";

@@ -1,0 +1,67 @@
+// Standard collection helpers: generic predicates and transforms over arrays.
+//
+// The module is ordinary Coo source with no native/FFI dependency. All five
+// helpers are total and preserve element order:
+//   any([])    == false
+//   all([])    == true
+//   count([])  == 0
+//   filter([]) == []   (empty Array<T>)
+//   map([])    == []   (empty Array<R>)
+//
+// `T` and `R` are inferred from the call arguments. Sema binds them from the
+// concrete array element type and from the declared lambda/function-value
+// signature, and codegen prints the inferred arguments explicitly at the call
+// site (`map<integer, string>(...)`), because a function-typed parameter such as
+// `(T) -> R` puts `R` in a context C++ template deduction cannot use.
+//
+// A user module that declares any of `any`, `all`, `count`, `filter` or `map`
+// makes the bootstrap skip this whole module, so the standard names never
+// shadow or redeclare user code. Array methods (for example `length()`,
+// `pushBack()`) are built in and are never replaced: these helpers are
+// top-level functions, not members.
+
+boolean any<T>(Array<T> values, (T) -> boolean predicate) {
+    for value in values {
+        if (predicate(value)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+boolean all<T>(Array<T> values, (T) -> boolean predicate) {
+    for value in values {
+        if (!predicate(value)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+integer count<T>(Array<T> values, (T) -> boolean predicate) {
+    integer total = 0;
+    for value in values {
+        if (predicate(value)) {
+            total = total + 1;
+        }
+    }
+    return total;
+}
+
+Array<T> filter<T>(Array<T> values, (T) -> boolean predicate) {
+    Array<T> result = [];
+    for value in values {
+        if (predicate(value)) {
+            result.pushBack(value);
+        }
+    }
+    return result;
+}
+
+Array<R> map<T, R>(Array<T> values, (T) -> R transform) {
+    Array<R> result = [];
+    for value in values {
+        result.pushBack(transform(value));
+    }
+    return result;
+}

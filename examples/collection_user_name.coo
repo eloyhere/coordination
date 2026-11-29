@@ -1,0 +1,13 @@
+// A user declaration of any standard collection name wins: the bootstrap skips
+// the whole collection module instead of redeclaring or shadowing it. This
+// deliberately returns the opposite of the standard `any` for the same call.
+boolean any(Array<integer> values, (integer) -> boolean predicate) {
+    return true;
+}
+
+integer main() {
+    Array<integer> values = [1, 2, 3];
+    // The standard any would return false; the user's always-true any wins.
+    print(any(values, (integer value): boolean -> value > 99));
+    return 0;
+}

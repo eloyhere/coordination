@@ -103,6 +103,11 @@ struct Expr : Node {
   std::vector<ExprPtr> args;
   std::vector<ObjectField> fields;
   Type* resolvedType = nullptr;
+  /// Concrete type arguments Sema inferred for a call to a generic top-level
+  /// function. Codegen prints them explicitly (`map<integer, string>(...)`)
+  /// because a parameter such as `(T) -> R` puts `R` in a context C++ cannot
+  /// deduce (the return type of `std::function`).
+  std::vector<Type*> genericArguments;
   /// Set by Sema for a member query lowered through a `@Proxy` trap
   /// (`has` -> "Has", `keys` -> "Keys", `describe` -> "Describe",
   /// `deleteProperty` -> "Delete"). The query always names a compile-time

@@ -5802,6 +5802,241 @@ Type* Checker::specializeGenericLambda(Expr* expr, Type* expected,
   return concreteExpected;
 }
 
+void Checker::unifyGenericType(const TypeExpr* type, Type* concrete,
+                               std::unordered_map<std::string, Type*>& inferred,
+                               bool& conflicting, Span at) {
+  if (type == nullptr || concrete == nullptr ||
+      concrete->kind == TypeKind::Error) {
+    return;
+  }
+  const auto bind = [&](const std::string& name, Type* bound) {
+    if (bound == nullptr || bound->kind == TypeKind::Error) {
+      return;
+    }
+    Type*& slot = inferred[name];
+    if (slot == nullptr) {
+      slot = bound;
+      return;
+    }
+    if (slot == bound) {
+      return;
+    }
+    // Prefer the more general observation, mirroring C++ template deduction
+    // for repeated type parameters.
+    if (assignable(bound, slot)) {
+      return;
+    }
+    if (assignable(slot, bound)) {
+      slot = bound;
+      return;
+    }
+    if (!conflicting) {
+      diagnostics_.error(
+          at, "E2123",
+          "conflicting types inferred for generic function type parameter '" +
+              name + "' ('" + slot->name + "' and '" + bound->name + "')");
+      conflicting = true;
+    }
+  };
+
+  switch (type->kind) {
+    case TypeExprKind::Named: {
+      const auto generic = inferred.find(type->name);
+      if (generic != inferred.end()) {
+        bind(type->name, concrete);
+        return;
+      }
+      if (type->args.empty() || concrete->kind != TypeKind::Function) {
+        if (!type->args.empty()) {
+          if (type->name == "Array" || type->name == "ArrayView" ||
+              type->name == "OrderedSet" || type->name == "UnorderedSet") {
+            if (concrete->pointee != nullptr) {
+              unifyGenericType(type->args[0].get(), concrete->pointee, inferred,
+                               conflicting, at);
+            }
+          } else if ((type->name == "OrderedMap" ||
+                      type->name == "UnorderedMap") &&
+                     concrete->alternatives.size() == 2) {
+            unifyGenericType(type->args[0].get(), concrete->alternatives[0],
+                             inferred, conflicting, at);
+            if (type->args.size() > 1) {
+              unifyGenericType(type->args[1].get(), concrete->alternatives[1],
+                               inferred, conflicting, at);
+            }
+          }
+        }
+        return;
+      }
+      // A callable interface such as Function<A, R> or Predicate<T>: the
+      // trailing argument is the return type.
+      const bool callableInterface =
+          type->name == "Function" || type->name == "BiFunction" ||
+          type->name == "Supplier" || type->name == "Consumer" ||
+          type->name == "Predicate";
+      if (!callableInterface) {
+        return;
+      }
+      const std::size_t arity = concrete->alternatives.size();
+      if (type->args.size() == arity + 1) {
+        for (std::size_t i = 0; i < arity; ++i) {
+          unifyGenericType(type->args[i].get(), concrete->alternatives[i],
+                           inferred, conflicting, at);
+        }
+        unifyGenericType(type->args.back().get(), concrete->returnType, inferred,
+                         conflicting, at);
+      } else if (type->args.size() == arity) {
+        for (std::size_t i = 0; i < arity; ++i) {
+          unifyGenericType(type->args[i].get(), concrete->alternatives[i],
+                           inferred, conflicting, at);
+        }
+      }
+      return;
+    }
+    case TypeExprKind::Ref:
+    case TypeExprKind::Const:
+      unifyGenericType(type->inner.get(), concrete, inferred, conflicting, at);
+      return;
+    case TypeExprKind::Pointer:
+      unifyGenericType(type->inner.get(),
+                       concrete->kind == TypeKind::Pointer ? concrete->pointee
+                                                           : concrete,
+                       inferred, conflicting, at);
+      return;
+    case TypeExprKind::Array:
+      if (concrete->pointee != nullptr) {
+        unifyGenericType(type->inner.get(), concrete->pointee, inferred,
+                         conflicting, at);
+      }
+      return;
+    case TypeExprKind::Function:
+      if (concrete->kind == TypeKind::Function) {
+        const std::size_t count =
+            std::min(type->args.size(), concrete->alternatives.size());
+        for (std::size_t i = 0; i < count; ++i) {
+          unifyGenericType(type->args[i].get(), concrete->alternatives[i],
+                           inferred, conflicting, at);
+        }
+        unifyGenericType(type->returnType.get(), concrete->returnType, inferred,
+                         conflicting, at);
+      }
+      return;
+    case TypeExprKind::Union:
+    case TypeExprKind::Intersect:
+      return;
+  }
+}
+
+bool Checker::inferGenericFunctionArguments(
+    const Decl& function, Expr& call, std::vector<Type*>& argumentTypes,
+    std::vector<bool>& argumentChecked) {
+  std::unordered_map<std::string, Type*> inferred;
+  for (const GenericParam& generic : function.generics) {
+    inferred[generic.name] = nullptr;
+  }
+  const std::size_t count = std::min(call.args.size(), function.params.size());
+  bool conflicting = false;
+  for (std::size_t i = 0; i < count; ++i) {
+    Expr* argument = call.args[i].get();
+    if (argument == nullptr) {
+      continue;
+    }
+    Type* argumentType = nullptr;
+    if (argument->kind == ExprKind::Lambda) {
+      if (argument->lambda == nullptr ||
+          !argument->lambda->generics.empty()) {
+        // A generic lambda needs its target type, which the other arguments may
+        // determine; it is specialized in the second pass.
+        continue;
+      }
+      // The declared signature is enough to infer the parameters here; the body
+      // is checked once against the inferred target type.
+      std::vector<Type*> parameterTypes;
+      parameterTypes.reserve(argument->lambda->params.size());
+      bool resolvable = true;
+      for (const Param& param : argument->lambda->params) {
+        Type* parameterType = resolveType(param.type.get(), false);
+        if (parameterType == nullptr ||
+            parameterType->kind == TypeKind::Error) {
+          resolvable = false;
+          break;
+        }
+        parameterTypes.push_back(parameterType);
+      }
+      if (!resolvable) {
+        continue;
+      }
+      Type* returnType = argument->lambda->returnType != nullptr
+                             ? resolveType(argument->lambda->returnType.get(),
+                                           false)
+                             : voidType_;
+      if (returnType == nullptr || returnType->kind == TypeKind::Error) {
+        continue;
+      }
+      argumentType = makeFunctionType(std::move(parameterTypes), returnType);
+    } else {
+      argumentType = checkExpr(argument);
+      argumentTypes[i] = argumentType;
+      argumentChecked[i] = true;
+    }
+    unifyGenericType(function.params[i].type.get(), argumentType, inferred,
+                     conflicting, argument->span);
+  }
+  if (conflicting) {
+    return false;
+  }
+
+  bool missing = false;
+  for (const GenericParam& generic : function.generics) {
+    if (inferred[generic.name] == nullptr) {
+      diagnostics_.error(
+          call.span, "E2123",
+          "cannot infer generic function type parameter '" + generic.name +
+              "' for '" + function.name +
+              "'; the call arguments must determine it");
+      missing = true;
+    }
+  }
+  if (missing) {
+    return false;
+  }
+
+  bool constrained = false;
+  for (const GenericParam& generic : function.generics) {
+    Type* concrete = inferred[generic.name];
+    if (generic.bound == nullptr) {
+      continue;
+    }
+    Type* bound = resolveType(generic.bound.get(), false);
+    if (bound == nullptr || bound->kind == TypeKind::Error) {
+      continue;
+    }
+    bool satisfied = false;
+    if (bound == intType_) {
+      satisfied = concrete->kind == TypeKind::Int;
+    } else {
+      satisfied = assignable(concrete, bound);
+    }
+    if (!satisfied) {
+      diagnostics_.error(
+          generic.span, "E2124",
+          "generic function type parameter '" + generic.name +
+              "' is constrained to '" + bound->name +
+              "', but the inferred type is '" + concrete->name + "'");
+      constrained = true;
+    }
+  }
+  if (constrained) {
+    return false;
+  }
+
+  for (const GenericParam& generic : function.generics) {
+    Type* concrete = inferred[generic.name];
+    typeScopes_.back()[generic.name] = concrete;
+    call.genericArguments.push_back(concrete);
+  }
+  return true;
+}
+
 void Checker::checkLambdaAgainst(Expr* expr, Type* expected) {
   if (expr == nullptr || expr->lambda == nullptr) {
     return;
@@ -7868,16 +8103,28 @@ Type* Checker::checkCall(Expr* expr) {
     }
 
     pushTypeScope();
-    bindGenericParams(function->generics, false);
+    // A generic top-level function infers its type parameters from the call
+    // arguments. The inference pass checks the non-lambda arguments once (their
+    // types feed the unification); lambda arguments are checked below against
+    // the resolved parameter type so their bodies see the specialization.
+    std::vector<Type*> argumentTypes(expr->args.size(), nullptr);
+    std::vector<bool> argumentChecked(expr->args.size(), false);
+    if (!function->generics.empty() &&
+        !inferGenericFunctionArguments(*function, *expr, argumentTypes,
+                                       argumentChecked)) {
+      popTypeScope();
+      expr->resolvedType = errorType_;
+      return errorType_;
+    }
     for (std::size_t i = 0; i < expr->args.size(); ++i) {
       Type* paramType = resolveType(function->params[i].type.get(), false);
-      Type* argType = nullptr;
+      Type* argType = argumentTypes[i];
       if (expr->args[i] != nullptr &&
           expr->args[i]->kind == ExprKind::Lambda &&
           paramType != nullptr && isLambdaTargetType(paramType)) {
         checkLambda(expr->args[i].get(), paramType);
         argType = paramType;
-      } else {
+      } else if (!argumentChecked[i]) {
         argType = checkExpr(expr->args[i].get());
       }
       bool coercedFixLiteral = false;

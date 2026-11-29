@@ -1,0 +1,35 @@
+// The generic collection helpers over Array<integer>. The result of `any`,
+// `all` and `count` does not depend on order; `filter` and `map` preserve it.
+integer main() {
+    Array<integer> values = [1, 2, 3, 4, 5];
+
+    print(any(values, (integer value): boolean -> value > 4));
+    print(any(values, (integer value): boolean -> value > 9));
+    print(all(values, (integer value): boolean -> value > 0));
+    print(all(values, (integer value): boolean -> value > 2));
+    print(count(values, (integer value): boolean -> value % 2 == 0));
+    print(count(values, (integer value): boolean -> value > 9));
+
+    Array<integer> evens =
+        filter(values, (integer value): boolean -> value % 2 == 0);
+    for value in evens {
+        print(value);
+    }
+
+    Array<integer> missing =
+        filter(values, (integer value): boolean -> value > 9);
+    print(missing.length());
+
+    Array<integer> scaled =
+        map(values, (integer value): integer -> value * 10);
+    for value in scaled {
+        print(value);
+    }
+
+    Array<boolean> aboveThree =
+        map(values, (integer value): boolean -> value > 3);
+    for flag in aboveThree {
+        print(flag);
+    }
+    return 0;
+}

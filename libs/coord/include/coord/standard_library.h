@@ -47,4 +47,11 @@ namespace coord {
 /// declares `StringBuilder`.
 [[nodiscard]] std::string standardStringSource(std::string* error = nullptr);
 
+/// Read the ordinary Coo source of the standard collection helper library
+/// (`lib/standard/collection.coo`): generic `any`, `all`, `count`, `filter` and
+/// `map` over `Array<T>` with a function-typed predicate/transform. The whole
+/// module is skipped by the driver when the user module already declares any of
+/// those top-level names.
+[[nodiscard]] std::string standardCollectionSource(std::string* error = nullptr);
+
 }  // namespace coord

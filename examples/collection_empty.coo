@@ -1,0 +1,23 @@
+// Empty arrays keep the documented identity semantics:
+// any = false, all = true, count = 0, filter = empty, map = empty.
+integer main() {
+    Array<integer> numbers = [];
+    print(any(numbers, (integer value): boolean -> value > 0));
+    print(all(numbers, (integer value): boolean -> value > 0));
+    print(count(numbers, (integer value): boolean -> value > 0));
+
+    Array<integer> kept =
+        filter(numbers, (integer value): boolean -> value > 0);
+    print(kept.length());
+    Array<integer> doubled =
+        map(numbers, (integer value): integer -> value * 2);
+    print(doubled.length());
+
+    Array<string> words = [];
+    print(any(words, (string word): boolean -> word == "x"));
+    print(all(words, (string word): boolean -> word == "x"));
+    print(count(words, (string word): boolean -> word == "x"));
+    print(filter(words, (string word): boolean -> word == "x").length());
+    print(map(words, (string word): string -> word + "!").length());
+    return 0;
+}

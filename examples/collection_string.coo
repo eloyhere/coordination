@@ -1,0 +1,31 @@
+// The generic collection helpers over Array<string>. `map` may change the
+// element type, so the same uniform call syntax also produces booleans.
+integer main() {
+    Array<string> words = ["alpha", "beta", "gamma"];
+
+    print(any(words, (string word): boolean -> word == "beta"));
+    print(any(words, (string word): boolean -> word == "delta"));
+    print(all(words, (string word): boolean -> word != ""));
+    print(all(words, (string word): boolean -> word != "beta"));
+    print(count(words, (string word): boolean -> word == "beta"));
+    print(count(words, (string word): boolean -> word == "delta"));
+
+    Array<string> reordered =
+        filter(words, (string word): boolean -> word != "beta");
+    for word in reordered {
+        print(word);
+    }
+
+    Array<string> shouted =
+        map(words, (string word): string -> word + "!");
+    for word in shouted {
+        print(word);
+    }
+
+    Array<boolean> isBeta =
+        map(words, (string word): boolean -> word == "beta");
+    for flag in isBeta {
+        print(flag);
+    }
+    return 0;
+}

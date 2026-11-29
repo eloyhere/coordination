@@ -8723,6 +8723,20 @@ void CppEmitter::emitExpr(const Expr* expr) {
       } else {
         emitExpr(callee);
       }
+      // A call to a generic top-level function carries the type arguments Sema
+      // inferred. They are printed explicitly because a function-typed parameter
+      // (`(T) -> R`) places the return type parameter in a non-deduced context
+      // for C++ template argument deduction.
+      if (!expr->genericArguments.empty()) {
+        out_ << '<';
+        for (std::size_t i = 0; i < expr->genericArguments.size(); ++i) {
+          if (i != 0) {
+            out_ << ", ";
+          }
+          out_ << cppTypeName(expr->genericArguments[i]);
+        }
+        out_ << '>';
+      }
       out_ << '(';
       const Decl* callable = callableOf(callee);
       emitCallArguments(callable, *expr);

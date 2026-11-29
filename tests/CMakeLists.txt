@@ -2825,3 +2825,50 @@ add_test(NAME coord_e2e_string_builder_user_name
     -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_string_builder_user_name
     -DEXPECTED=7
     -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+# --- Standard library: collection --------------------------------------------
+# collection.coo is part of the bootstrap, so these sources use any/all/count/
+# filter/map without an import. The integer and string cases cover non-empty
+# arrays, order preservation and a `map` that changes the element type; the
+# empty case pins the identity semantics; the capture case covers
+# by-value/by-reference lambda captures and a stored function value. A user
+# declaration of a standard collection name skips the whole optional module.
+add_test(NAME coord_e2e_collection_integer
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/collection_integer.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_integer
+    -DEXPECTED="true|false|true|false|2|0|2|4|0|10|20|30|40|50|false|false|false|true|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_collection_string
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/collection_string.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_string
+    -DEXPECTED="true|false|true|false|1|0|alpha|gamma|alpha!|beta!|gamma!|false|true|false"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_collection_empty
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/collection_empty.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_empty
+    -DEXPECTED="false|true|0|0|0|false|true|0|0|0"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_collection_capture
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/collection_capture.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_capture
+    -DEXPECTED="2|true|4|5|5|2|true"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)
+
+add_test(NAME coord_e2e_collection_user_name
+  COMMAND ${CMAKE_COMMAND}
+    -DCOORC=$<TARGET_FILE:coorc>
+    -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/../examples/collection_user_name.coo
+    -DWORK=${CMAKE_CURRENT_BINARY_DIR}/e2e_collection_user_name
+    -DEXPECTED=true
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/e2e.cmake)

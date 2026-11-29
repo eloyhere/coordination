@@ -1,0 +1,33 @@
+// A lambda may capture outer locals, and a stored function value is accepted
+// wherever an inline lambda is: the parameter is an ordinary function value.
+integer main() {
+    Array<integer> values = [1, 2, 3, 4, 5];
+
+    // By-value capture: the lambda reads its own copy of `threshold`.
+    integer threshold = 3;
+    print(count(values,
+                [threshold](integer value): boolean -> value > threshold));
+    print(any(values,
+              [threshold](integer value): boolean -> value > threshold));
+
+    // By-reference capture: every predicate call updates the original local.
+    integer calls = 0;
+    Array<integer> big = filter(values, [&calls](integer value): boolean -> {
+        calls = calls + 1;
+        return value > 3;
+    });
+    for value in big {
+        print(value);
+    }
+    print(calls);
+
+    // A stored function value, not an inline lambda.
+    Function<integer, boolean> isEven =
+        (integer value): boolean -> value % 2 == 0;
+    print(count(values, isEven));
+
+    // A nested generic call supplies the array, and the function value the
+    // predicate: both infer `T` from the concrete argument type.
+    print(all(map(values, (integer value): integer -> value * 2), isEven));
+    return 0;
+}

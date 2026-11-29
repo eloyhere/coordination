@@ -342,6 +342,20 @@ private:
   /// Validates `[captures]`, records how outer names are captured, and computes
   /// the closure's borrow lifetime. Mirrors checkLambda's lexical boundary.
   void resolveLambdaCaptures(Expr* expr);
+  /// Infers the type parameters of a generic top-level function from the call
+  /// arguments. Non-lambda arguments are checked once and recorded in
+  /// `argumentTypes`; a lambda argument contributes its declared signature at
+  /// this stage and its body is checked later against the inferred parameter.
+  /// Binds the inferred types in the current type scope and records them on the
+  /// call. Returns false after reporting E2123/E2124 when inference fails.
+  bool inferGenericFunctionArguments(const Decl& function, Expr& call,
+                                     std::vector<Type*>& argumentTypes,
+                                     std::vector<bool>& argumentChecked);
+  /// Unifies one declared parameter type expression with a concrete argument
+  /// type, binding the generic type parameters it mentions.
+  void unifyGenericType(const TypeExpr* declared, Type* concrete,
+                        std::unordered_map<std::string, Type*>& inferred,
+                        bool& conflicting, Span at);
   /// Records a reference to an enclosing variable from the current lambda body
   /// and rejects unlisted names when the capture list is explicit.
   void recordCaptureUse(const Expr* expr, const std::string& name,
